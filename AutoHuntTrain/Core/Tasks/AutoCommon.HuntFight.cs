@@ -1,3 +1,4 @@
+using AutoHuntTrain.Core.Game.Ops;
 using AutoHuntTrain.Core.Game.Player;
 using AutoHuntTrain.Core.Ipc;
 using AutoHuntTrain.Core.Marks;
@@ -283,6 +284,8 @@ public abstract partial class AutoCommon
         var lastHp = uint.MaxValue;
         var hpChangedAt = Environment.TickCount64;
         var bounces = 0;
+        long? missingSince = null;
+        var opening = hunt.FightsSightedOnly ? new OpeningRecovery() : null;
         var outOfReachSince = 0L;
         var repositions = 0;
         var tagging = new MarkTagging { ActionName = markTag.Name, QuietSince = Environment.TickCount64 };
@@ -319,10 +322,18 @@ public abstract partial class AutoCommon
                     return MarkFight.Unreachable;
                 }
 
-                if (!TryTrackMark(markId, out var live))
+                if (!TryTrackMark(markId, out var live) || MarkFinder.Resolve(live) is not Dalamud.Game.ClientState.Objects.Types.IBattleNpc tracked
+                    || tracked.NameId != hunt.NameId)
                 {
+                    if (hunt.FightsSightedOnly && now - (missingSince ??= now) < 1500)
+                    {
+                        opening?.Probe(now, false);
+                        await NextFrame(MarkFightTickFrames);
+                        continue;
+                    }
                     return await SettleMarkKill(hunt, baselineKilled, scope);
                 }
+                missingSince = null;
 
                 if (Svc.Condition[ConditionFlag.Mounted])
                 {
@@ -332,13 +343,15 @@ public abstract partial class AutoCommon
                     continue;
                 }
 
-                AssertHuntPresetActive(MarkPresetName);
                 if (Svc.Targets.Target?.GameObjectId != markId)
                 {
                     TargetMark(live, scope);
                 }
 
+                AssertHuntPresetActive(MarkPresetName);
                 var inReach = live.DistanceToHitbox <= reach;
+                if (opening?.Probe(now, inReach && !markTag.IsValid && Svc.Targets.Target?.GameObjectId == markId) == true)
+                    CheckOpening(opening, live, tagging.Casts > 0, scope);
                 if (markTag.IsValid && tagging.Casts > 0 && Plugin.Instance.Configuration.RotateAfterInitialTag)
                 {
                     Diag($"{scope}: one ranged action request was accepted; switching to the full preset. Hit and credit remain unconfirmed until the kill ledger settles.");
@@ -349,11 +362,19 @@ public abstract partial class AutoCommon
                 }
                 if (markTag.IsValid && !TagMark(ref tagging, markId, inReach, now, scope))
                 {
-                    Warn($"{scope}: {markTag.Name} has not gone off at {hunt.Name} in {MarkTagStallMs / TimeUnits.MillisecondsPerSecond}s within reach (last status {tagging.LastStatus}); fighting it with the full preset");
-                    markTag = default;
-                    reach = ReachMeters();
-                    inReach = live.DistanceToHitbox <= reach;
-                    AssertHuntPresetActive(MarkPresetName);
+                    if (Plugin.Instance.Configuration.TagOnlyOnce || Plugin.Instance.Configuration.RotateAfterInitialTag)
+                    {
+                        Warn($"{scope}: still waiting for an accepted {markTag.Name} against {hunt.Name} (status {tagging.LastStatus}); retaining the tag preset");
+                        tagging.QuietSince = now;
+                    }
+                    else
+                    {
+                        Warn($"{scope}: {markTag.Name} has not gone off at {hunt.Name} in {MarkTagStallMs / TimeUnits.MillisecondsPerSecond}s within reach (last status {tagging.LastStatus}); fighting it with the full preset");
+                        markTag = default;
+                        reach = ReachMeters();
+                        inReach = live.DistanceToHitbox <= reach;
+                        AssertHuntPresetActive(MarkPresetName);
+                    }
                 }
 
                 if (live.CurrentHp != lastHp)
@@ -412,6 +433,42 @@ public abstract partial class AutoCommon
         }
     }
 
+    private void CheckOpening(OpeningRecovery opening, MarkSighting live, bool tagged, string scope)
+    {
+        var bossMod = BossModIPC.Instance;
+        if (MarkFinder.Resolve(live) is not { IsTargetable: true, IsDead: false } target
+            || Svc.Targets.Target?.GameObjectId != live.GameObjectId || Svc.Objects.LocalPlayer is not { } player)
+            return;
+
+        var rotation = bossMod.RotationActive();
+        var listed = EnmityList.Contains(target.EntityId);
+        var queued = bossMod.ActionsQueued();
+        if (!opening.NeedsRecovery(listed, rotation, queued, player.IsCasting)) return;
+
+        var active = bossMod.GetActive();
+        if (rotation == false && active == HuntCombatPreset.Name)
+        {
+            bossMod.ClearActive();
+            AssertHuntPresetActive(HuntCombatPreset.Name);
+        }
+        var result = "no additional action";
+        if (!tagged && !opening.Sent)
+        {
+            var action = TagActions.Resolve(player.ClassJob.RowId, player.Level);
+            if (action.IsValid && live.DistanceToHitbox <= action.ReachMeters)
+            {
+                if (TagActions.TryUse(action.ActionId, live.GameObjectId, out var status))
+                {
+                    opening.RecordAccepted();
+                    result = $"{action.Name} request accepted";
+                }
+                else result = $"{action.Name} held (status {status})";
+            }
+            else result = "no eligible single-target action in range";
+        }
+        Diag($"{scope}: opening check on {target.Name} ({live.GameObjectId:X}), distance {live.DistanceToHitbox:F0}y, enemy list {listed}, preset {active ?? "unknown"}, rotation {rotation?.ToString() ?? "unknown"}, action queue {queued?.ToString() ?? "unknown"}, AI {bossMod.AiEnabled()?.ToString() ?? "unknown"}; {result}");
+    }
+
     private async Task<MarkFight> SettleMarkKill(MarkHuntContext hunt, int baselineKilled, string scope)
     {
         var counted = await WaitUntilTimed(
@@ -434,7 +491,7 @@ public abstract partial class AutoCommon
     // combat runs this first: a mob that has aggroed keeps attacking a character that stands still, so waiting never ends
     // it. The preset's targeting only switches while the character has no target, and only to a mob on the enemy list, so
     // a target that is dead or holds no enmity is dropped to let it take an attacker.
-    private protected async Task FightOffAttackers(string scope)
+    private protected async Task FightOffAttackers(string scope, Func<bool>? yieldToMark = null)
     {
         if (!Svc.Condition[ConditionFlag.InCombat] || IsMarkKnockedOut())
         {
@@ -448,7 +505,7 @@ public abstract partial class AutoCommon
         ReleaseCombatMovement(scope);
         try
         {
-            while (Svc.Condition[ConditionFlag.InCombat] && Environment.TickCount64 < deadline)
+            while (Svc.Condition[ConditionFlag.InCombat] && Environment.TickCount64 < deadline && yieldToMark?.Invoke() != true)
             {
                 if (CancelToken.IsCancellationRequested || IsMarkKnockedOut())
                 {
@@ -476,7 +533,7 @@ public abstract partial class AutoCommon
             HoldCombatMovement(scope);
         }
 
-        if (Svc.Condition[ConditionFlag.InCombat])
+        if (Svc.Condition[ConditionFlag.InCombat] && yieldToMark?.Invoke() != true)
         {
             Diag($"{scope}: still in combat after {MarkAggroClearMs / TimeUnits.MillisecondsPerSecond}s of fighting; carrying on");
         }

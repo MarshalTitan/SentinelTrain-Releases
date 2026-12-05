@@ -1,0 +1,84 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.RegularExpressions;
+
+namespace AutoHuntTrain.Core.Train;
+
+// One instance per ride. Coordinates are world X/Z in yalms; a map link has no height.
+internal sealed class ConductorEvidence
+{
+    internal const float SpawnTolerance = 65f;
+    private static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan InstructionWindow = TimeSpan.FromMinutes(2);
+    private readonly Dictionary<(string, uint), Candidate> candidates = new();
+
+    private static readonly Regex Chatter = Pattern(@"\b(lfg|lfp|inv(?:ite)?\s+(?:me|pls|please)|where(?:'s| is| are)|anyone know|is this|are we|can (?:we|i)|looking for (?:a )?(?:party|group))\b|[?？]");
+    private static readonly Regex Staging = Pattern(@"\b(regroup|meet (?:up|at|here)|gather (?:at|here|up)|start(?:s|ing)? (?:at|in)|start(?:ing)? (?:point|location)|aetheryte|wait (?:at|here))\b");
+    private static readonly Regex Directives = Pattern(@"\b(next (?:mark|stop|zone|instance|up)|(?:hold|wait) (?:pull|pulls|for pull)|(?:do not|don[’']t) (?:early )?pull|pull(?:ing)? (?:at|in|now)|switch (?:to )?instance|move (?:to|out)|train (?:starts|leaves|departs)|gather (?:at|here|up)|regroup (?:at|here)|meet (?:at|here)|starting in)\b");
+
+    private sealed class Candidate
+    {
+        internal DateTime Seen, Instruction;
+        internal Stop? Last;
+    }
+
+    internal readonly record struct Stop(uint Zone, int Instance, float X, float Z, int Spawn, DateTime At);
+    private static Regex Pattern(string pattern) => new(pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    internal static bool IsInstruction(string text) => !Chatter.IsMatch(text) && Directives.IsMatch(text);
+    internal static bool IsStaging(string text) => Staging.IsMatch(text);
+    internal static bool IsChatter(string text) => Chatter.IsMatch(text);
+    private static (string, uint) Key(string name, uint home) => (name.ToUpperInvariant(), home);
+
+    private Candidate Get(string name, uint home, DateTime at)
+    {
+        var key = Key(name, home);
+        if (candidates.TryGetValue(key, out var c) && at - c.Seen <= Lifetime)
+            return c;
+        if (candidates.Count >= 32 && !candidates.ContainsKey(key))
+            candidates.Remove(candidates.MinBy(x => x.Value.Seen).Key);
+        return candidates[key] = new Candidate { Seen = at };
+    }
+
+    internal bool HasStop(string name, uint home, DateTime at)
+        => candidates.TryGetValue(Key(name, home), out var c) && c.Last is { } stop
+        && at >= stop.At && at - stop.At <= Lifetime;
+
+    internal void Hear(string name, uint home, DateTime at, string text)
+    {
+        if (!IsInstruction(text)) return;
+        var c = Get(name, home, at);
+        if (at > c.Instruction) c.Instruction = at;
+        if (at > c.Seen) c.Seen = at;
+    }
+
+    internal string? Observe(string name, uint home, Stop stop, float? distance, bool namesMark, string text)
+    {
+        if (IsChatter(text)) return null;
+        Hear(name, home, stop.At, text);
+        if (IsStaging(text) || distance > SpawnTolerance) return null;
+
+        var c = Get(name, home, stop.At);
+        if (c.Last is { } newer && newer.At > stop.At) return null;
+        var directed = c.Instruction != default && stop.At - c.Instruction <= InstructionWindow
+            && c.Instruction - stop.At <= TimeSpan.FromSeconds(25);
+        if (distance is null)
+            return namesMark && directed ? "zone A rank named with a train instruction (spawn coverage unavailable)" : null;
+        if (directed || namesMark)
+            return directed ? "train instruction and a plausible A-rank flag" : "zone A rank named at a plausible spawn";
+        if (c.Last is { } prior && stop.At > prior.At && stop.At - prior.At <= Lifetime && Distinct(prior, stop))
+            return "two distinct plausible A-rank stops";
+        if (c.Last is not { } last || Distinct(last, stop) || stop.At - last.At > Lifetime)
+            c.Last = stop;
+        if (stop.At > c.Seen) c.Seen = stop.At;
+        return null;
+    }
+
+    private static bool Distinct(Stop a, Stop b)
+    {
+        if (a.Zone != b.Zone || (a.Instance > 0 && b.Instance > 0 && a.Instance != b.Instance)) return true;
+        var dx = a.X - b.X;
+        var dz = a.Z - b.Z;
+        return a.Spawn != b.Spawn && dx * dx + dz * dz > SpawnTolerance * SpawnTolerance;
+    }
+}

@@ -98,7 +98,7 @@ public abstract partial class AutoCommon
             return MarkOutcome.CombatUnavailable;
         }
 
-        return await RunHunt(MarkHuntContext.ForSightedMark(nameId, name, territoryId));
+        return await RunHunt(MarkHuntContext.ForSightedMark(nameId, name, territoryId, sighting.GameObjectId));
     }
 
     private bool CombatAnswering()
@@ -591,6 +591,10 @@ public abstract partial class AutoCommon
             return false;
         }
 
+        if (hunt.SightedId != 0)
+            return MarkFinder.TryGetLive(hunt.SightedId, player.Position, out sighting)
+                && MarkFinder.Resolve(sighting) is Dalamud.Game.ClientState.Objects.Types.IBattleNpc npc && npc.NameId == hunt.NameId;
+
         var found = MarkFinder.TryFindNearest(hunt.NameId, hunt.HonorsClaims, player.Position, hunt.Ignored, out sighting, out var claimed);
         if (claimed > 0 && !hunt.ClaimSkipLogged)
         {
@@ -635,8 +639,8 @@ public abstract partial class AutoCommon
         public static MarkHuntContext ForTrainMark(uint nameId, string name, uint territoryId, Vector3[] spawnPoints)
             => new(nameId, name, territoryId, spawnPoints, RankOf(nameId), fightsSightedOnly: false);
 
-        public static MarkHuntContext ForSightedMark(uint nameId, string name, uint territoryId)
-            => new(nameId, name, territoryId, [], RankOf(nameId), fightsSightedOnly: true);
+        public static MarkHuntContext ForSightedMark(uint nameId, string name, uint territoryId, ulong objectId)
+            => new(nameId, name, territoryId, [], RankOf(nameId), fightsSightedOnly: true) { SightedId = objectId };
 
         private static HuntMarkRank? RankOf(uint nameId) => HuntMarkRegistry.TryGet(nameId, out var mark) ? mark.Rank : null;
 
@@ -655,6 +659,8 @@ public abstract partial class AutoCommon
         public bool IsHuntMark => MarkRank.HasValue;
 
         // A mark sighted at a flag is fought where it stands; a knockout or a mark gone from view ends it with no search.
+        public ulong SightedId { get; private init; }
+
         public bool FightsSightedOnly { get; }
 
         public bool AppearsOnTrigger { get; }

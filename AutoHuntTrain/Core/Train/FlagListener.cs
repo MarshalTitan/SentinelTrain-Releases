@@ -26,6 +26,8 @@ public readonly record struct FlagPost(
     bool InstanceFromLink,
     string Message)
 {
+    public uint ObservedWorldId { get; init; }
+
     // Conductors post each flag twice within a moment, in Shout and in Yell for one, and again minutes later for
     // latecomers or by mistake (issue #10); a copy lands within half a map unit of the first. The ride only compares a
     // post with the stop it is following, waiting on or last reached, and a train never flags those spots again, so
@@ -173,7 +175,7 @@ internal sealed class FlagListener : IDisposable
             DateTime.UtcNow, name, worldId, chatType,
             territoryId, link.Map.RowId,
             link.RawX / RawCoordinateScale, link.RawY / RawCoordinateScale,
-            link.XCoord, link.YCoord, instance, fromLink, text);
+            link.XCoord, link.YCoord, instance, fromLink, text) { ObservedWorldId = Svc.PlayerState.CurrentWorld.RowId };
         Push(post);
         RunLog.Debug($"Flag heard: {name}@{worldId} in {TerritoryNames.Of(post.TerritoryId)} at ({post.MapX:F1}, {post.MapY:F1}), instance {instance} ({InstanceSourceText(hint, instance, fromLink)}), via {chatType}");
         Posted?.Invoke(post);
@@ -232,7 +234,7 @@ internal sealed class FlagListener : IDisposable
     private static bool SpokenChannel(XivChatType chatType)
         => chatType is XivChatType.Shout or XivChatType.Yell or XivChatType.Say or XivChatType.Party or XivChatType.CrossParty;
 
-    private static bool Listening(XivChatType chatType)
+    internal static bool Listening(XivChatType chatType)
     {
         var configuration = Plugin.Instance.Configuration;
         return chatType switch

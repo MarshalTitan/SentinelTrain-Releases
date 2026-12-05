@@ -5,6 +5,12 @@ Sentinel Train is an independent Dalamud API 15 hunt-train plugin maintained by 
 Based on Auto Hunt Train by XeldarAlz  
 https://gitlab.com/grindless/ffxiv-autohunttrain
 
+## Changes in 0.1.0.1
+
+Sentinel Train now identifies unnamed conductors using train instructions, local A-rank names and distinct flags near known spawns. Staging calls, questions and repeated flags do not count as separate stops. Named and manually selected conductors keep their original flags.
+
+On arrival the rider prioritizes the sighted mark over incidental aggro. It checks the exact target and BossMod's rotation during the opening, with bounded recovery when other players are already damaging the mark. The ride log records the evidence and combat status for testing.
+
 ## Changes in 0.1.0.0
 
 The fork has its own settings, commands, icon and combat preset, a Sentinel Modern theme, and optional Hub health and diagnostics. The Train page lists recent regional A-rank death notifications delivered by Sonar, including during a ride. The timestamp records when the client received a report. The in-game chat notification supplies neither a server kill time nor proof of a particular train’s progress.

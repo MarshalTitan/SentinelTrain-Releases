@@ -33,6 +33,9 @@ internal sealed class BossModIPC
     private readonly ICallGateSubscriber<bool, bool> pauseMovement;
     private readonly ICallGateSubscriber<bool> isNavigating;
     private readonly ICallGateSubscriber<bool> isMoving;
+    private readonly ICallGateSubscriber<bool> rotationActive;
+    private readonly ICallGateSubscriber<bool> aiEnabled;
+    private readonly ICallGateSubscriber<bool> actionsQueued;
     private readonly ICallGateSubscriber<List<string>, bool, List<string>> configuration;
     private readonly List<string> movementForbiddenQuery = [MovementConfigType, MovementForbiddenField];
 
@@ -60,6 +63,9 @@ internal sealed class BossModIPC
         pauseMovement = pluginInterface.GetIpcSubscriber<bool, bool>("BossMod.AI.PauseMovement");
         isNavigating = pluginInterface.GetIpcSubscriber<bool>("BossMod.AI.IsNavigating");
         isMoving = pluginInterface.GetIpcSubscriber<bool>("BossMod.Movement.IsMoving");
+        rotationActive = pluginInterface.GetIpcSubscriber<bool>("BossMod.Rotation.IsAutorotationActive");
+        actionsQueued = pluginInterface.GetIpcSubscriber<bool>("BossMod.Rotation.ActionQueue.HasEntries");
+        aiEnabled = pluginInterface.GetIpcSubscriber<bool>("BossMod.AI.IsEnabled");
         configuration = pluginInterface.GetIpcSubscriber<List<string>, bool, List<string>>("BossMod.Configuration");
 
         clearActiveCall = clearActive.InvokeFunc;
@@ -127,6 +133,15 @@ internal sealed class BossModIPC
         IpcGate.Run(pauseMovement.HasFunction, movementForbiddenByUser ? forbidMovementCall : allowMovementCall, PauseMovementFailed);
         return true;
     }
+
+    public bool? RotationActive() => IpcGate.Invoke<bool?>(rotationActive.HasFunction,
+        () => rotationActive.InvokeFunc(), null, "BossMod rotation status unavailable");
+
+    public bool? ActionsQueued() => IpcGate.Invoke<bool?>(actionsQueued.HasFunction,
+        () => actionsQueued.InvokeFunc(), null, "BossMod action queue unavailable");
+
+    public bool? AiEnabled() => IpcGate.Invoke<bool?>(aiEnabled.HasFunction,
+        () => aiEnabled.InvokeFunc(), null, "BossMod AI status unavailable");
 
     public bool IsNavigating()
         => IpcGate.Invoke(isNavigating.HasFunction, isNavigatingCall, false, IsNavigatingFailed);

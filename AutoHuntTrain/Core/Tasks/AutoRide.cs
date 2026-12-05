@@ -19,8 +19,8 @@ namespace AutoHuntTrain.Core.Tasks;
 
 // Follows the conductor's flags: each one is a leg, the newest flag always wins unless it only repeats one already
 // known, and at every flag the zone's mark is fought for credit once someone has pulled it. A ride from an
-// announcement first travels to the train's start and, when the announcement named no conductor, takes the first
-// player to post a flag there as one; a train already in progress is caught up with along its route instead. The ride
+// announcement first travels to the train's start and, when the announcement named no conductor, uses train instructions and plausible
+// A-rank flags to identify the conductor; a train already in progress is caught up with along its route instead. The ride
 // ends on Stop, once every mark of the expansion is credited, when the conductor says the train is over, or when no
 // flag comes: for the idle limit until the first flag is followed, for the quiet time once a mark is credited.
 internal sealed partial class AutoRide : AutoCommon
@@ -67,6 +67,7 @@ internal sealed partial class AutoRide : AutoCommon
     private readonly IFramework.OnUpdateDelegate sampleMarkHealth;
     private readonly bool[] creditedMarks = new bool[HuntMarkRegistry.Marks.Length];
 
+    private readonly ConductorEvidence evidence = new();
     private ConductorIdentity conductor = ConductorIdentity.None;
     private ConductorIdentity manualAtStart = ConductorIdentity.None;
     private FlagPost pending;
@@ -173,7 +174,7 @@ internal sealed partial class AutoRide : AutoCommon
     }
 
     // A manual ride follows the conductor the player set. An announced ride follows the one it kept through a pause,
-    // else the one the announcement named, else whoever posts the first flag at the start.
+    // else the one the announcement named, else a sender corroborated by train calls and spawn locations.
     private void AdoptConductor()
     {
         manualAtStart = Conductor.Current;
@@ -201,7 +202,7 @@ internal sealed partial class AutoRide : AutoCommon
         var from = plan.StartIsGuessed
             ? "once the character is there, since the post gave no start time"
             : $"from {PickWindowBeforeStart.TotalMinutes:F0} minutes before the {(plan.NamesStartWindow ? "earliest " : string.Empty)}start";
-        Diag($"Ride: the announcement names no conductor; the first player to post a flag in {StartZoneName()} {from} becomes one");
+        Diag($"Ride: the announcement names no conductor; listening for train calls and A-rank flags in {StartZoneName()} {from}");
     }
 
     private void SetConductor(in ConductorIdentity identity, ConductorSource source)
@@ -615,7 +616,7 @@ internal sealed partial class AutoRide : AutoCommon
                 return;
             }
         }
-        else if (!TryLatestQualifying(out latest) || !TryPickConductor(latest))
+        else if (!TryLatestQualifying(out latest))
         {
             Diag($"Ride: no flag posted in {StartZoneName()} since the train's start yet; waiting for the first one");
             return;
@@ -645,6 +646,7 @@ internal sealed partial class AutoRide : AutoCommon
 
     private void OnPosted(FlagPost post)
     {
+        if (announcement is { } plan && post.ObservedWorldId != plan.World.Id) return;
         var active = RefreshConductor();
         if (active.IsSet)
         {
@@ -828,7 +830,7 @@ internal sealed partial class AutoRide : AutoCommon
         for (var index = 0; index < listener.Count; index++)
         {
             var candidate = listener.FromNewest(index);
-            if (!FromConductor(candidate.SenderName, candidate.SenderWorldId))
+            if ((announcement is { } plan && candidate.ObservedWorldId != plan.World.Id) || !FromConductor(candidate.SenderName, candidate.SenderWorldId))
             {
                 continue;
             }
@@ -844,7 +846,18 @@ internal sealed partial class AutoRide : AutoCommon
     // Only the conductor followed can end the train or call an instance.
     private void OnSpoken(SpokenLine line)
     {
-        if (conductorEnded || !FromConductor(line.SenderName, line.SenderWorldId))
+        if (conductorEnded) return;
+        if (!RefreshConductor().IsSet && announcement is { } plan && Svc.PlayerState.CurrentWorld.RowId == plan.World.Id
+            && FlagListener.Listening(line.ChatType) && ConductorEvidence.IsInstruction(line.Text))
+        {
+            var now = DateTime.UtcNow;
+            if (catchingUp ? !catchUpListening : !InPickWindow(plan, now)) return;
+            evidence.Hear(line.SenderName, line.SenderWorldId, now, line.Text);
+            var sender = new ConductorIdentity(line.SenderName, line.SenderWorldId);
+            if (listener.TryLatestBy(sender, out var last) && now - last.PostedAtUtc <= TimeSpan.FromSeconds(25))
+                OnPosted(last);
+        }
+        if (!FromConductor(line.SenderName, line.SenderWorldId))
         {
             return;
         }
@@ -918,47 +931,66 @@ internal sealed partial class AutoRide : AutoCommon
         }
     }
 
-    // Only an announced ride picks: from a flag in the start zone, when known, posted from shortly before the start, or
-    // while catching up, from a flag heard in the zone listened in.
+    private bool InPickWindow(in Announcement plan, DateTime at)
+        => at >= plan.EarliestStartAtUtc - PickWindowBeforeStart
+        && (!plan.StartIsGuessed || at >= startReachedAtUtc);
+
     private bool TryPickConductor(in FlagPost post)
     {
-        if (announcement is not { } plan || !(catchingUp ? QualifiesWhileCatchingUp(post) : QualifiesAsFirstFlag(plan, post)))
-        {
+        if (announcement is not { } plan || post.ObservedWorldId != plan.World.Id
+            || Svc.PlayerState.CurrentWorld.RowId != plan.World.Id || post.PostedAtUtc <= session.LastSettledFlagAtUtc)
             return false;
+        if (catchingUp)
+        {
+            if (!QualifiesWhileCatchingUp(post)) return false;
         }
+        else
+        {
+            if (!InPickWindow(plan, post.PostedAtUtc)) return false;
+            if (ExpansionOf(post.TerritoryId) is not { } expansion || ExpansionGroups.FromExpansionKind(expansion) != plan.Group)
+                return false;
+            if (plan.NamesTerritory && post.TerritoryId != plan.TerritoryId
+                && !evidence.HasStop(post.SenderName, post.SenderWorldId, post.PostedAtUtc))
+                return false;
+        }
+
+        var nearest = SpawnDistance.Nearest(post.TerritoryId, HuntMarkRegistry.RankBit(HuntMarkRank.A), post.WorldX, post.WorldZ, out var spawn);
+        var stop = new ConductorEvidence.Stop(post.TerritoryId, post.Instance, post.WorldX, post.WorldZ, spawn, post.PostedAtUtc);
+        var reason = evidence.Observe(post.SenderName, post.SenderWorldId, stop, nearest, NamesZoneA(post), post.Message);
+        var distance = nearest is { } d ? $"{d:F0} yalms from nearest known A-rank spawn" : "no A-rank spawn coverage";
+        RunLog.Debug($"Ride: {post.SenderName}@{post.SenderWorldId} flag in {TerritoryNames.Of(post.TerritoryId)}, {distance}; {reason ?? "waiting for corroboration"}");
+        if (reason is null) return false;
 
         var picked = new ConductorIdentity(post.SenderName, post.SenderWorldId);
         SetConductor(picked, ConductorSource.Picked);
-        var zoneName = TerritoryNames.Of(post.TerritoryId);
-        Diag($"Ride: {Conductor.Describe(picked)} picked as the conductor from the first flag in {zoneName} at ({post.MapX:F1}, {post.MapY:F1}), posted {(DateTime.UtcNow - post.PostedAtUtc).TotalSeconds:F0}s ago via {post.ChatType}");
-        Svc.Chat.Print($"{AhtConstants.LogPrefix} Following {Conductor.Describe(picked)}, the first to post a flag in {zoneName}.");
+        Diag($"Ride: following {Conductor.Describe(picked)} from {reason}; {distance}");
+        Svc.Chat.Print($"{AhtConstants.LogPrefix} Following {Conductor.Describe(picked)} ({reason}).");
         return true;
     }
 
-    // The window opens shortly before the earliest start the post gave. A guessed start gives nothing to measure from,
-    // so only a flag heard once the character is at the start counts; an older one there may be anyone's.
-    private bool QualifiesAsFirstFlag(in Announcement plan, in FlagPost post)
-        => (!plan.NamesTerritory || post.TerritoryId == plan.TerritoryId)
-        && post.PostedAtUtc >= plan.EarliestStartAtUtc - PickWindowBeforeStart
-        && (!plan.StartIsGuessed || post.PostedAtUtc >= startReachedAtUtc);
+    private static bool NamesZoneA(in FlagPost post)
+    {
+        var marks = HuntMarkRegistry.Marks;
+        for (var i = 0; i < marks.Length; i++)
+        {
+            if (marks[i].TerritoryId != post.TerritoryId || marks[i].Rank != HuntMarkRank.A) continue;
+            var name = HuntMarkRegistry.NameAt(i);
+            if (name.Length > 0 && post.Message.Contains(name, StringComparison.OrdinalIgnoreCase)) return true;
+        }
+        return false;
+    }
 
     private bool TryLatestQualifying(out FlagPost post)
     {
-        if (announcement is { } plan)
+        var limit = TimeSpan.FromSeconds(Math.Max(0, Plugin.Instance.Configuration.LateJoinLimitSeconds));
+        var now = DateTime.UtcNow;
+        // Replay in arrival order. Once identified, use that sender's most recent flag.
+        for (var i = listener.Count - 1; i >= 0; i--)
         {
-            for (var index = 0; index < listener.Count; index++)
-            {
-                var candidate = listener.FromNewest(index);
-                if (!QualifiesAsFirstFlag(plan, candidate))
-                {
-                    continue;
-                }
-
-                post = candidate;
-                return true;
-            }
+            var candidate = listener.FromNewest(i);
+            if (now - candidate.PostedAtUtc > limit || !TryPickConductor(candidate)) continue;
+            return TryLatestFromConductor(out post);
         }
-
         post = default;
         return false;
     }
@@ -1188,12 +1220,18 @@ internal sealed partial class AutoRide : AutoCommon
                 return null;
             }
 
-            if (Svc.Condition[ConditionFlag.InCombat])
+            var sighted = TrySightZoneMark(territoryId, flagPosition, out var mark);
+            if (!sighted && Svc.Condition[ConditionFlag.InCombat])
             {
-                await FightOffAttackers(label);
+                // Train damage can put us in combat before the client loads the mark.
+                await FightOffAttackers(label, () => hasPending || conductorEnded || InstanceInterruptNeeded()
+                    || Environment.TickCount64 >= deadline || (hasHeldFlag && Environment.TickCount64 - waitStartedAtMs >= HeldFlagMarkAbsentMs)
+                    || TrySightZoneMark(territoryId, flagPosition, out _));
+                if (hasPending || conductorEnded || CancelToken.IsCancellationRequested || IsMarkKnockedOut()) continue;
+                sighted = TrySightZoneMark(territoryId, flagPosition, out mark);
             }
 
-            if (TrySightZoneMark(territoryId, flagPosition, out var mark))
+            if (sighted)
             {
                 if (mark.NameId != sightedNameId)
                 {
@@ -1351,7 +1389,7 @@ internal sealed partial class AutoRide : AutoCommon
     private void ShowWaiting()
         => Status = conductor.IsSet
             ? $"Waiting for a flag from {Conductor.Describe(conductor)}"
-            : $"Waiting for the first flag in {StartZoneName()}";
+            : $"Listening for conductor calls and A-rank flags in {StartZoneName()}";
 
     // Repair and food run only in a lull: the ride waits for a flag, and none has come or been taken for the quiet
     // time. The countdown before the first flag is such a lull too; the upkeep never travels, so the character stays at

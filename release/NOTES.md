@@ -1,6 +1,3 @@
-Sentinel Train's first live build adds the Sentinel Modern theme and flag icon, optional Hub status, and a passive regional Sonar A-rank death log to the original train rider. Open `/strain`, expand **Sonar A-rank death reports**, or use `/strain deps` to check ride helpers. Times are UTC receipt times. World coverage depends on the reports Sonar delivers. Queue management and automatic mid-train catch-up are planned.
+Sentinel Train now identifies unnamed conductors using train instructions, local A-rank names and distinct flags near known spawns. Staging calls, questions and repeated flags do not count as separate stops. Named and manually selected conductors keep their original flags.
 
-Based on Auto Hunt Train by XeldarAlz  
-https://gitlab.com/grindless/ffxiv-autohunttrain
-
-The source ZIP includes the build scripts, ECommons submodule source, Glasswork and SentinelCore sources and original notices. This independent fork uses its own framework task scheduler and Lifestream/vnavmesh travel adapter.
+On arrival the rider prioritizes the sighted mark over incidental aggro. It checks the exact target and BossMod's rotation during the opening, with bounded recovery when other players are already damaging the mark. The ride log records the evidence and combat status for testing.

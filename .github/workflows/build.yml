@@ -48,7 +48,7 @@ jobs:
           if (!$dll) { throw 'Missing SentinelTrain.dll' }
           $package = $dll.DirectoryName
           $manifest = Get-Content (Join-Path $package 'SentinelTrain.json') -Raw | ConvertFrom-Json
-          if ($manifest.InternalName -ne 'SentinelTrain' -or $manifest.DalamudApiLevel -ne 15 -or $manifest.AssemblyVersion -ne '0.1.0.0') { throw 'Identity or API mismatch' }
+          if ($manifest.InternalName -ne 'SentinelTrain' -or $manifest.DalamudApiLevel -ne 15 -or $manifest.AssemblyVersion -ne (Get-Content release/version.txt -Raw).Trim()) { throw 'Identity or API mismatch' }
           foreach ($file in 'Images/Icon.png','SentinelCore.dll','SentinelCore.UI.dll','ECommons.dll','Glasswork.Dalamud.dll') {
             if (!(Test-Path (Join-Path $package $file))) { throw "Missing $file" }
           }
