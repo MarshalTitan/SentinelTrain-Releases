@@ -4,6 +4,10 @@ on:
     branches: [master, main, 'work/**']
   workflow_dispatch:
 
+concurrency:
+  group: train-${{ github.ref }}
+  cancel-in-progress: false
+
 permissions:
   contents: read
 
@@ -92,8 +96,18 @@ jobs:
           version="$(tr -d '\r\n' < release/version.txt)"
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]
           tag="v$version"
-          gh release create "$tag" release-assets/*.zip --target "$GITHUB_SHA" --draft --title "Sentinel Train $version" --notes-file release/NOTES.md
+          current="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
+          [[ "$current" == "$GITHUB_SHA" ]] || { echo 'Superseded by a newer release commit'; exit 0; }
+          if gh release view "$tag" --json isDraft > /dev/null 2>&1; then
+            target="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq .object.sha 2>/dev/null || gh release view "$tag" --json targetCommitish --jq .targetCommitish)"
+            [[ "$target" == "$GITHUB_SHA" ]] || { echo 'Version already belongs to a different commit'; exit 1; }
+            if [[ "$(gh release view "$tag" --json isDraft --jq .isDraft)" == true ]]; then
+              gh release upload "$tag" release-assets/*.zip --clobber
+            fi
+          else
+            gh release create "$tag" release-assets/*.zip --target "$GITHUB_SHA" --draft --title "Sentinel Train $version" --notes-file release/NOTES.md
+          fi
           mkdir downloaded
           gh release download "$tag" -D downloaded
           for asset in release-assets/*.zip; do cmp "$asset" "downloaded/$(basename "$asset")"; done
-          gh release edit "$tag" --draft=false
+          if [[ "$(gh release view "$tag" --json isDraft --jq .isDraft)" == true ]]; then gh release edit "$tag" --draft=false; fi

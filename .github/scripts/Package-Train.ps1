@@ -7,7 +7,7 @@ $bin = $manifestFile[0].DirectoryName
 $stage = Join-Path $env:RUNNER_TEMP 'SentinelTrain-package'
 $source = Join-Path $env:RUNNER_TEMP 'SentinelTrain-source'
 foreach ($path in $stage,$source,$ArtifactsDirectory) { New-Item -ItemType Directory -Path $path -Force | Out-Null }
-$files = @('SentinelTrain.dll','SentinelTrain.json','ECommons.dll','Glasswork.dll','Glasswork.Backend.dll',
+$files = @('SentinelTrain.dll','SentinelTrain.json','SentinelTrain.deps.json','ECommons.dll','Glasswork.dll','Glasswork.Backend.dll',
   'Glasswork.Glass.dll','Glasswork.Dalamud.dll','SentinelCore.dll','SentinelCore.UI.dll')
 foreach ($name in $files) { Copy-Item -LiteralPath (Join-Path $bin $name) -Destination $stage }
 foreach ($path in 'Images','Fonts','Localization') { Copy-Item -LiteralPath (Join-Path $bin $path) -Destination $stage -Recurse }
@@ -24,7 +24,7 @@ foreach ($path in 'Images/Icon.png','Fonts/NotoSans-Medium-Latin.ttf','Fonts/OFL
   if (!(Test-Path -LiteralPath (Join-Path $stage $path) -PathType Leaf)) { throw "Missing $path" }
 }
 $zip = Join-Path $ArtifactsDirectory 'SentinelTrain.zip'
-Compress-Archive -Path "$stage/*" -DestinationPath $zip -CompressionLevel Optimal
+[IO.Compression.ZipFile]::CreateFromDirectory($stage,$zip,[IO.Compression.CompressionLevel]::Optimal,$false)
 $verified = [IO.Compression.ZipFile]::OpenRead($zip)
 try {
   $names = @($verified.Entries | ForEach-Object { $_.FullName.Replace('\','/') })
