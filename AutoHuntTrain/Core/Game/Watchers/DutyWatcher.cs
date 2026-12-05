@@ -1,0 +1,68 @@
+using AutoHuntTrain.Core.Tasks;
+using Dalamud.Game.ClientState.Conditions;
+using Dalamud.Plugin.Services;
+using ECommons.DalamudServices;
+
+namespace AutoHuntTrain.Core.Game.Watchers;
+
+internal sealed class DutyWatcher : IDisposable
+{
+    private const int ResumeSettleMs = 5_000;
+
+    private long leftContentAtMs;
+    private bool contentReported;
+
+    public DutyWatcher()
+    {
+        Svc.Framework.Update += OnUpdate;
+    }
+
+    public void Dispose()
+    {
+        Svc.Framework.Update -= OnUpdate;
+    }
+
+    private void OnUpdate(IFramework _)
+    {
+        var controller = Plugin.Instance.Controller;
+
+        if (InContent())
+        {
+            if (!contentReported && controller.Running)
+            {
+                contentReported = true;
+                RunLog.Info($"Duty pause evidence: territory={Svc.ClientState.TerritoryType}, party={Svc.Party.Length}, BoundByDuty={Svc.Condition[ConditionFlag.BoundByDuty]}, BoundByDuty56={Svc.Condition[ConditionFlag.BoundByDuty56]}, BoundByDuty95={Svc.Condition[ConditionFlag.BoundByDuty95]}, enabled={Plugin.Instance.Configuration.AutoPauseInContent}. No levequest classification is inferred.");
+            }
+            leftContentAtMs = 0;
+            if (Plugin.Instance.Configuration.AutoPauseInContent) controller.Pause(PauseReason.InContent);
+            return;
+        }
+
+        contentReported = false;
+
+        if (controller.PauseReason != PauseReason.InContent) return;
+
+        if (Svc.Objects.LocalPlayer is null
+         || Svc.Condition[ConditionFlag.BetweenAreas]
+         || Svc.Condition[ConditionFlag.BetweenAreas51])
+        {
+            leftContentAtMs = 0;
+            return;
+        }
+
+        if (leftContentAtMs == 0)
+        {
+            leftContentAtMs = Environment.TickCount64;
+            return;
+        }
+        if (Environment.TickCount64 - leftContentAtMs < ResumeSettleMs) return;
+
+        leftContentAtMs = 0;
+        controller.Resume();
+    }
+
+    internal static bool InContent()
+        => Svc.Condition[ConditionFlag.BoundByDuty]
+        || Svc.Condition[ConditionFlag.BoundByDuty56]
+        || Svc.Condition[ConditionFlag.BoundByDuty95];
+}

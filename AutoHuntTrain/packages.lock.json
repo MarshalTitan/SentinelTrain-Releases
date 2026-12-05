@@ -1,0 +1,68 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net10.0-windows7.0": {
+      "DalamudPackager": {
+        "type": "Direct",
+        "requested": "[15.0.0, )",
+        "resolved": "15.0.0",
+        "contentHash": "411vwC8/X8Z/sQ2TI6v3SvOn66xFPeOjFn3Zn+h0d3Ox2t1kFm66AhDvmx/qcMwVrR+Hidxj0dadpQ2dgyXMBQ=="
+      },
+      "DotNet.ReproducibleBuilds": {
+        "type": "Direct",
+        "requested": "[1.2.39, )",
+        "resolved": "1.2.39",
+        "contentHash": "fcFN01tDTIQqDuTwr1jUQK/geofiwjG5DycJQOnC72i1SsLAk1ELe+apBOuZ11UMQG8YKFZG1FgvjZPbqHyatg=="
+      },
+      "Glasswork.Dalamud": {
+        "type": "Direct",
+        "requested": "[0.1.0-beta.3, )",
+        "resolved": "0.1.0-beta.3",
+        "contentHash": "qtKwtwE/YGlLtmXmXqhy9wpvtvKpzWckGEmN/rhjAd0+0IBqYcI4NtnxjP44OCP16cVp673QGc/sJya1jX297A==",
+        "dependencies": {
+          "Glasswork.Backend": "0.1.0-beta.3"
+        }
+      },
+      "MarshalTitan.SentinelCore": {
+        "type": "Direct",
+        "requested": "[0.4.1.3, 0.4.1.3]",
+        "resolved": "0.4.1.3",
+        "contentHash": "bZVNaPeyIgB1pjoINesYvoHVttCNH6nxXN0qheOzivXZNRLpOuNGNEG5jWMjuFFkuB9ttdZrZTbGrG5097G/3A=="
+      },
+      "MarshalTitan.SentinelCore.UI": {
+        "type": "Direct",
+        "requested": "[0.4.1.3, 0.4.1.3]",
+        "resolved": "0.4.1.3",
+        "contentHash": "MX3hT+wWTH7iBU4RPl8SEzoyIUuH9Gn6EZ80pb4qYa2LtXMC9dfPqS6wSAbLQJbrt7811TuHzZpp+98l6DJlVg==",
+        "dependencies": {
+          "MarshalTitan.SentinelCore": "0.4.1.3"
+        }
+      },
+      "Glasswork": {
+        "type": "Transitive",
+        "resolved": "0.1.0-beta.3",
+        "contentHash": "0f5lLp4ehX0b3O4Oy7lTrENtmUmfzMIsrGstrzEU0O9iqVoJIQiNN2KvGfO/hpWdsSQNxe7hRsWi/q+MEvDpFQ=="
+      },
+      "Glasswork.Backend": {
+        "type": "Transitive",
+        "resolved": "0.1.0-beta.3",
+        "contentHash": "eVUUav5kLZmhVEcl/f5Iot2DwUzJ5zVwNDcqHfJJPd5+lPHFBC9OiKJ9KLzoZtVdkEJettyEH/eD/pDYA3vIUQ==",
+        "dependencies": {
+          "Glasswork": "0.1.0-beta.3",
+          "Glasswork.Glass": "0.1.0-beta.3"
+        }
+      },
+      "Glasswork.Glass": {
+        "type": "Transitive",
+        "resolved": "0.1.0-beta.3",
+        "contentHash": "+wYrCDgM+ICo3bBDe+kxZHJIxSl7B7O6+gujN7ihSgPgsdDOWsx8LaffRDD4HJWIX44FGuJK+IaJxCrtzJTsFQ==",
+        "dependencies": {
+          "Glasswork": "0.1.0-beta.3"
+        }
+      },
+      "ecommons": {
+        "type": "Project"
+      }
+    }
+  }
+}

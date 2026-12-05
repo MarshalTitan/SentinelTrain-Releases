@@ -1,0 +1,10 @@
+.vs/
+.idea/
+obj/
+bin/
+*.user
+
+# Local test evidence (copied to the review artifact directory).
+**/TestResults/
+
+.sentinelcore-packages/*.nupkg

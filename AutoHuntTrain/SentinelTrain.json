@@ -1,0 +1,16 @@
+{
+  "Author": "MTitan",
+  "Name": "Sentinel Train",
+  "InternalName": "SentinelTrain",
+  "Punchline": "Follow hunt trains and monitor regional A-rank reports.",
+  "Description": "Ride announced hunt trains, follow conductor flags and review Sonar A-rank death reports. Based on Auto Hunt Train by XeldarAlz. Open with /strain.",
+  "ApplicableVersion": "any",
+  "RepoUrl": "https://github.com/MarshalTitan/SentinelTrain-Releases",
+  "Tags": [
+    "hunt",
+    "train",
+    "A-rank",
+    "Sentinel"
+  ],
+  "IconUrl": "https://raw.githubusercontent.com/MarshalTitan/SentinelTrain-Releases/main/assets/icon.png"
+}

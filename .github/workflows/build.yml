@@ -1,0 +1,99 @@
+name: Build Sentinel Train
+on:
+  push:
+    branches: [master, main, 'work/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.403'
+      - name: Install the pinned Dalamud 15.0.4.2 reference assemblies
+        shell: pwsh
+        run: |
+          $refs = Join-Path $env:APPDATA 'XIVLauncher/addon/Hooks/dev'
+          $zip = Join-Path $env:RUNNER_TEMP 'dalamud-15.0.4.2.zip'
+          Invoke-WebRequest 'https://raw.githubusercontent.com/goatcorp/dalamud-distrib/a30a47dbb11dbab750bacf8d9a647801d1b9efad/latest.zip' -OutFile $zip
+          Expand-Archive -LiteralPath $zip -DestinationPath $refs
+          (Get-Item (Join-Path $refs 'Dalamud.dll')).VersionInfo | Select-Object FileVersion, ProductVersion
+      - name: Prepare pinned SentinelCore packages
+        shell: pwsh
+        run: ./.github/scripts/Prepare-SentinelCore.ps1
+      - name: Restore dependencies
+        run: dotnet restore SentinelTrain.sln --locked-mode
+      - name: Verify restored SentinelCore content
+        shell: pwsh
+        run: ./.github/scripts/Prepare-SentinelCore.ps1 -VerifyOnly -AssetsPath AutoHuntTrain/obj/project.assets.json
+      - name: Build Sentinel Train
+        run: dotnet build SentinelTrain.sln -c Release --no-restore
+      - name: Verify plugin identity and resources
+        shell: pwsh
+        run: |
+          $dll = Get-ChildItem AutoHuntTrain/bin -Filter SentinelTrain.dll -Recurse | Select-Object -First 1
+          if (!$dll) { throw 'Missing SentinelTrain.dll' }
+          $package = $dll.DirectoryName
+          $manifest = Get-Content (Join-Path $package 'SentinelTrain.json') -Raw | ConvertFrom-Json
+          if ($manifest.InternalName -ne 'SentinelTrain' -or $manifest.DalamudApiLevel -ne 15 -or $manifest.AssemblyVersion -ne '0.1.0.0') { throw 'Identity or API mismatch' }
+          foreach ($file in 'Images/Icon.png','SentinelCore.dll','SentinelCore.UI.dll','ECommons.dll','Glasswork.Dalamud.dll') {
+            if (!(Test-Path (Join-Path $package $file))) { throw "Missing $file" }
+          }
+          if (Test-Path (Join-Path $package 'clib.dll')) { throw 'Unexpected clib.dll' }
+      - name: Run upstream tests
+        shell: pwsh
+        run: |
+          dotnet test tests/CommunityFollowups/CommunityFollowups.csproj -c Release --no-build
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          foreach ($name in 'InstanceCalls', 'MarkLanding', 'RelayTemplate') {
+            dotnet run --project "tests/$name/$name.csproj" -c Release
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+      - name: Package the tested Windows assembly and corresponding source
+        if: github.repository == 'MarshalTitan/SentinelTrain-Releases' && github.ref == 'refs/heads/main'
+        shell: pwsh
+        run: ./.github/scripts/Package-Train.ps1 -ArtifactsDirectory (Join-Path $env:RUNNER_TEMP 'train-release')
+      - uses: actions/upload-artifact@v4
+        if: github.repository == 'MarshalTitan/SentinelTrain-Releases' && github.ref == 'refs/heads/main'
+        with:
+          name: train-release
+          path: ${{ runner.temp }}/train-release/*.zip
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    needs: build
+    if: github.repository == 'MarshalTitan/SentinelTrain-Releases' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: train-release
+          path: release-assets
+      - name: Publish verified release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version="$(tr -d '\r\n' < release/version.txt)"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          tag="v$version"
+          gh release create "$tag" release-assets/*.zip --target "$GITHUB_SHA" --draft --title "Sentinel Train $version" --notes-file release/NOTES.md
+          mkdir downloaded
+          gh release download "$tag" -D downloaded
+          for asset in release-assets/*.zip; do cmp "$asset" "downloaded/$(basename "$asset")"; done
+          gh release edit "$tag" --draft=false
