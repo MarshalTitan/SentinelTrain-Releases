@@ -5,6 +5,12 @@ Sentinel Train is an independent Dalamud API 15 hunt-train plugin maintained by 
 Based on Auto Hunt Train by XeldarAlz  
 https://gitlab.com/grindless/ffxiv-autohunttrain
 
+## Changes in 0.1.0.2
+
+Select **Settings → Ride → When the ride ends → Return to Ul'dah and wait** to park at the main Ul'dah aetheryte on the current world after a completed ride. With auto-join enabled, a train that passes your feed rules takes priority. Your existing after-ride selection carries forward.
+
+Feed and Party settings now focus on joining trains. Riders can still follow conductor flags, preview and join a Party Finder listing, and accept invitations. Manual spending breaks are available under Upkeep during a ride.
+
 ## Changes in 0.1.0.1
 
 Sentinel Train now identifies unnamed conductors using train instructions, local A-rank names and distinct flags near known spawns. Staging calls, questions and repeated flags do not count as separate stops. Named and manually selected conductors keep their original flags.

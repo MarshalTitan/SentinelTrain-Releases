@@ -33,6 +33,7 @@ internal static partial class L
         public static readonly LocString NextButton = new("community.conductor.nextButton", "Manually skip this stop");
         public static readonly LocString Channel = new("community.conductor.channel", "Explicit announcement channel");
         public static readonly LocString AnnounceButton = new("community.conductor.announceButton", "Announce reviewed next flag");
+        public static readonly LocString SpendingSection = new("ride.spending.section", "Manual spending break");
         public static readonly LocString SpendingHelp = new("community.conductor.spendingHelp", "While waiting between train marks, pause this exact ride for manual currency shopping. Travel and purchases remain yours. Resume requires the original character/world/conductor, settled helpers and a new matching conductor flag received during the break within the last two minutes. Logout, changed identity, Stop or a 30-minute deadline revoke the bookmark.");
         public static readonly LocString SpendingPauseButton = new("community.conductor.spendingPauseButton", "Pause ride for manual spending");
         public static readonly LocString SpendingResumeButton = new("community.conductor.spendingResumeButton", "Resume this ride after manual spending");

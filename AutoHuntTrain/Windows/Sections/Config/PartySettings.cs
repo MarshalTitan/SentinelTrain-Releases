@@ -1,4 +1,3 @@
-using AutoHuntTrain.Core.Game;
 using AutoHuntTrain.Core.Localization;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Utility;
@@ -37,16 +36,6 @@ internal static class PartySettings
                 }
             }
 
-            var listing = configuration.CreatePartyFinderListing;
-            if (SettingsControls.ToggleRow(Loc.T(L.Safety.PartyFinderListing), Loc.T(L.Safety.PartyFinderListingHelp), "##aht_party_pf", ref listing))
-            {
-                configuration.CreatePartyFinderListing = listing;
-                configuration.SaveDebounced();
-            }
-
-            DrawCommentRow(configuration);
-            RecruitmentPresetSettings.Draw(configuration);
-
             var leave = configuration.LeavePartyAfterRide;
             if (SettingsControls.ToggleRow(Loc.T(L.Safety.LeaveParty), Loc.T(L.Safety.LeavePartyHelp), "##aht_party_leave", ref leave))
             {
@@ -68,19 +57,6 @@ internal static class PartySettings
         }
 
         configuration.LookingForGroupText = text;
-        configuration.SaveDebounced();
-    }
-
-    private static void DrawCommentRow(Configuration configuration)
-    {
-        var text = configuration.PartyFinderComment ?? string.Empty;
-        if (!DrawTextRow(Loc.T(L.Safety.PartyFinderComment), Loc.T(L.Safety.PartyFinderCommentHelp), "##aht_party_pf_comment_row", "aht_party_pf_comment_input",
-                ref text, PartyFinderListing.CommentMaxBytes))
-        {
-            return;
-        }
-
-        configuration.PartyFinderComment = text;
         configuration.SaveDebounced();
     }
 

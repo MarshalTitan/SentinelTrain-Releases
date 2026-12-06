@@ -29,7 +29,7 @@ internal static partial class L
         public static readonly LocString ProgressLine = new("ride.progressLine", "{0}  ·  {1}");
         public static readonly LocPlural Credited = new("ride.credited", "{0} credited", "{0} credited");
 
-        public static readonly LocString SettingsGroup = new("ride.settings.group", "Conductor");
+        public static readonly LocString SettingsGroup = new("ride.settings.followConductor", "Following the conductor");
         public static readonly LocString ListenShout = new("ride.settings.shout", "Listen to Shout");
         public static readonly LocString ListenShoutHelp = new("ride.settings.shoutHelp", "Follow flags the conductor posts in Shout, the channel most trains run on.");
         public static readonly LocString ListenYell = new("ride.settings.yell", "Listen to Yell");

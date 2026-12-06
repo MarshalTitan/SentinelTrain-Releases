@@ -32,14 +32,8 @@ public sealed class AutoHuntSession
 
     internal bool LookingForGroupPosted;
 
-    // Set once the ride has put up its Party Finder listing, or found it had no need of one, so a resume lists no more.
-    internal bool PartyFinderListingSettled;
     internal int? ExpectedMarkCount;
     internal bool CombinedTrain;
-    internal int ListingSerialExpected;
-    internal ulong ListingCharacter;
-    internal readonly RecruitmentWindow Recruitment = new();
-    internal readonly RecruitmentComment RecruitmentText = new();
     internal readonly TagDispatchLedger Tags = new();
     internal bool SRankKillObserved;
     internal long SRankHoldUntilMs;

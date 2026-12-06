@@ -67,6 +67,8 @@ internal static partial class L
         public static readonly LocString StayForNextHelp = new("train.stayForNextHelp", "With auto-join on, when a train on this data center that auto-join would take starts within 20 minutes, skip the way home and the after-ride action and let auto-join take it.");
         public static readonly LocString AfterStayName = new("train.after.stay.name", "Stay where you are");
         public static readonly LocString AfterStayDetail = new("train.after.stay.detail", "Just stop. You're left standing wherever the last mark fell.");
+        public static readonly LocString AfterUldahName = new("train.after.uldah.name", "Return to Ul'dah and wait");
+        public static readonly LocString AfterUldahDetail = new("train.after.uldah.detail", "Wait at the main Ul'dah aetheryte on your current world. An eligible train takes priority when auto-join is on.");
         public static readonly LocString AfterInnName = new("train.after.inn.name", "Return to the inn");
         public static readonly LocString AfterInnDetail = new("train.after.inn.detail", "Travel to your Grand Company city and enter the inn room.");
         public static readonly LocString AfterLogoutName = new("train.after.logout.name", "Log out to title");
@@ -223,6 +225,7 @@ internal static partial class L
         public static readonly LocString New = new("changelog.new", "New");
         public static readonly LocPlural Changes = new("changelog.changes", "{0} change", "{0} changes");
 
+        public static readonly LocString RiderStandby = new("changelog.sentinel.riderStandby", "Return to the Ul'dah aetheryte between trains. Feed and Party settings now focus on joining rides.");
         public static readonly LocString[] Release1600 =
         [
             new("changelog.r1600.1", "A new look built on Glasswork, with a theme picker under Settings, General: Grindless (the default, the plugin's own colours) or any Glasswork theme (Neutral, Liquid, Eorzea, Catppuccin, Nord, the Clear themes and more), each dark or light"),

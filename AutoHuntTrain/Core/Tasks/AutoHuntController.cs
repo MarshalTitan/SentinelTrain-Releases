@@ -312,7 +312,6 @@ internal sealed partial class AutoHuntController
         PauseReason = PauseReason.None;
         ResetFaultBudget();
         session = newSession;
-        newSession.RecruitmentText.Freeze(Plugin.Instance.Configuration.PartyFinderComment);
         newSession.InPartyAtStart = PartyOps.InParty();
         rideTaskFactory = taskFactory;
         Diag($"Run starting: {plan}, job {newSession.JobAbbreviation}.");

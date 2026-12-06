@@ -1,4 +1,5 @@
 using AutoHuntTrain.Core.Localization;
+using Dalamud.Bindings.ImGui;
 using Glasswork.Backend;
 
 namespace AutoHuntTrain.Windows.Sections.Config;
@@ -15,6 +16,36 @@ internal static class UpkeepSettings
         DrawTimingGroup(configuration);
         RepairSettings.Draw(configuration);
         ConsumableSettings.Draw(configuration);
+        var controller = Plugin.Instance.Controller;
+        if (controller.RidesFlags || controller.SpendingBreak)
+        {
+            DrawSpendingBreak(controller);
+        }
+    }
+
+    private static void DrawSpendingBreak(Core.Tasks.AutoHuntController controller)
+    {
+        if (Gw.BeginSection(Loc.T(L.Conductor.SpendingSection)))
+        {
+            ImGui.TextWrapped(Loc.T(L.Conductor.SpendingHelp));
+            if (!controller.SpendingBreak)
+            {
+                ImGui.BeginDisabled(!controller.CanBeginSpendingBreak);
+                if (ImGui.Button(Loc.T(L.Conductor.SpendingPauseButton))) controller.BeginSpendingBreak();
+                ImGui.EndDisabled();
+            }
+            else
+            {
+                ImGui.TextWrapped(Loc.T(L.Conductor.SpendingWaiting));
+                ImGui.BeginDisabled(!controller.CanResumeSpendingBreak);
+                if (ImGui.Button(Loc.T(L.Conductor.SpendingResumeButton))) controller.ResumeSpendingBreak();
+                ImGui.EndDisabled();
+                ImGui.SameLine();
+                if (ImGui.Button(Loc.T(L.Conductor.SpendingStopButton))) controller.StopByPlayer();
+            }
+            ImGui.TextWrapped(Plugin.Instance.ConductorBoard.CurrencyPreview());
+        }
+        Gw.EndSection();
     }
 
     private static void DrawTimingGroup(Configuration configuration)

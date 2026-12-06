@@ -83,12 +83,35 @@ internal sealed partial class AutoHuntController
             return;
         }
 
+        if (FindAutoRide(nowUtc, forStandby: false) is { } next)
+        {
+            Diag($"Auto-join: the {ExpansionGroups.Name(next.Group)} train on {next.World.Name} starts in {next.LeadAt(nowUtc).TotalMinutes:F0} min and passes every rule; riding it.");
+            if (!StartRide(next))
+            {
+                autoRideRefusedId = next.Id;
+            }
+        }
+    }
+
+    internal bool HasTrainBeforeStandby()
+    {
+        if (!Plugin.Instance.Configuration.IsAutoJoinActive() || FindAutoRide(DateTime.UtcNow, forStandby: true) is not { } next)
+        {
+            return false;
+        }
+
+        Diag($"Skipping Ul'dah standby for the next eligible train on {next.World.Name}.");
+        return true;
+    }
+
+    private Announcement? FindAutoRide(DateTime nowUtc, bool forStandby)
+    {
         var feed = Plugin.Instance.Feed;
         for (var index = 0; index < feed.Count; index++)
         {
             var announcement = feed[index];
-            // S ranks share the feed and manual action UI, but train auto-join must never start one implicitly.
-            if (announcement.IsSRank && !configuration.AutoJoinSRanks)
+            // Only a train can preempt standby. The ordinary auto-join loop also honors the separate S-rank opt-in.
+            if (announcement.IsSRank && (forStandby || !Plugin.Instance.Configuration.AutoJoinSRanks))
             {
                 continue;
             }
@@ -98,18 +121,15 @@ internal sealed partial class AutoHuntController
                 continue;
             }
 
-            if (RideRules.EvaluateAuto(announcement, nowUtc, out _) != RideVerdict.Rideable)
+            var verdict = forStandby
+                ? RideRules.EvaluateNextTrain(announcement, nowUtc, out _)
+                : RideRules.EvaluateAuto(announcement, nowUtc, out _);
+            if (verdict == RideVerdict.Rideable)
             {
-                continue;
+                return announcement;
             }
-
-            Diag($"Auto-join: the {ExpansionGroups.Name(announcement.Group)} train on {announcement.World.Name} starts in {announcement.LeadAt(nowUtc).TotalMinutes:F0} min and passes every rule; riding it.");
-            if (!StartRide(announcement))
-            {
-                autoRideRefusedId = announcement.Id;
-            }
-
-            return;
         }
+
+        return null;
     }
 }

@@ -6,6 +6,7 @@ public enum AfterRunAction
     Logout,
     ReturnToInn,
     CloseGame,
+    WaitInUldah,
 }
 
 public enum FlagTeleportMode : byte

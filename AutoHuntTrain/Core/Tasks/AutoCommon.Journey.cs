@@ -31,7 +31,7 @@ public abstract partial class AutoCommon
     private const int LifestreamIdleWindowMs = 3_000;
     private const int LifestreamIdleBudgetMs = 60_000;
     private const int JourneyTeleportWatchdogMs = 60_000;
-    private const float AtAetheryteMeters = 20f;
+    protected const float AtAetheryteMeters = 20f;
     // Lifestream offers its instance switcher only within 11 metres of an aetheryte.
     private const float InstanceSwitcherReachMeters = 11f;
     // The walk to the aetheryte stops well inside the switcher's reach.
@@ -394,7 +394,7 @@ public abstract partial class AutoCommon
         }
     }
 
-    private async Task<bool> TravelToPlannedAetheryte(uint aetheryteId, string label, bool anywhereInZone)
+    protected async Task<bool> TravelToPlannedAetheryte(uint aetheryteId, string label, bool anywhereInZone)
     {
         if (!ZoneAetherytes.TryFindById(aetheryteId, out var territoryId, out var aetheryte))
         {

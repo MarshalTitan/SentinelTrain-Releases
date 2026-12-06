@@ -1,4 +1,5 @@
 using AutoHuntTrain.Core.Game.Ops;
+using AutoHuntTrain.Core.Travel;
 using Dalamud.Game.ClientState.Conditions;
 using ECommons.Automation;
 using ECommons.DalamudServices;
@@ -8,6 +9,7 @@ namespace AutoHuntTrain.Core.Tasks;
 
 public sealed class AutoAfterRun(AfterRunAction action, string commandBlock) : AutoCommon
 {
+    private const uint UldahAetheryteId = 9;
     private const int ReadyWaitMs = 20_000;
     private const int ConfirmationWaitMs = 6_000;
     // The game drops a chat command issued in the middle of a transition.
@@ -35,6 +37,11 @@ public sealed class AutoAfterRun(AfterRunAction action, string commandBlock) : A
     // A mob still on the character keeps it in combat, where neither the logout nor a clean exit goes through.
     private async Task FinishRun()
     {
+        if (action == AfterRunAction.WaitInUldah && Plugin.Instance.Controller.HasTrainBeforeStandby())
+        {
+            return;
+        }
+
         await FightOffAttackers("after-run");
         if (!await WaitUntilTimed(IsSafeToFinish, ReadyWaitMs, "after-run-ready"))
         {
@@ -46,6 +53,11 @@ public sealed class AutoAfterRun(AfterRunAction action, string commandBlock) : A
             return;
         }
 
+        if (action == AfterRunAction.WaitInUldah && Plugin.Instance.Controller.HasTrainBeforeStandby())
+        {
+            return;
+        }
+
         await SendPostRunCommands();
         if (CancelToken.IsCancellationRequested)
         {
@@ -54,12 +66,37 @@ public sealed class AutoAfterRun(AfterRunAction action, string commandBlock) : A
 
         switch (action)
         {
+            case AfterRunAction.WaitInUldah:
+                await WaitInUldah();
+                break;
             case AfterRunAction.Logout:
                 await LogOut();
                 break;
             case AfterRunAction.CloseGame:
                 await CloseGame();
                 break;
+        }
+    }
+
+    private async Task WaitInUldah()
+    {
+        const string label = "Ul'dah standby";
+        if (Plugin.Instance.Controller.HasTrainBeforeStandby()
+            || !await TravelToPlannedAetheryte(UldahAetheryteId, label, anywhereInZone: false)
+            || CancelToken.IsCancellationRequested)
+        {
+            return;
+        }
+
+        if (ZoneAetherytes.TryFindById(UldahAetheryteId, out var territory, out var aetheryte)
+            && await WaitUntilTimed(() => IsSafeToFinish() && Svc.ClientState.TerritoryType == territory
+                && WithinReach(aetheryte.Position, AtAetheryteMeters), ReadyWaitMs, label))
+        {
+            Svc.Chat.Print($"{AhtConstants.LogPrefix} Waiting at the Ul'dah aetheryte for the next train.");
+        }
+        else if (!CancelToken.IsCancellationRequested)
+        {
+            Warn("Could not confirm arrival at the main Ul'dah aetheryte.");
         }
     }
 

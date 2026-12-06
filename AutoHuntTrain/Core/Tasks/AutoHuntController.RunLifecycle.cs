@@ -108,9 +108,11 @@ internal sealed partial class AutoHuntController
         }
 
         var leaveParty = LeavePartyDue(ending);
-        var stays = StaysForNextTrain();
+        var standby = Plugin.Instance.Configuration.AfterRun == AfterRunAction.WaitInUldah;
+        // Standby checks the live feed after party cleanup and again before the teleport.
+        var stays = !standby && StaysForNextTrain();
         var afterRun = stays ? null : AfterRunStepFor(ending);
-        var wayHome = !stays && WayHomeDue();
+        var wayHome = !standby && !stays && WayHomeDue();
         // A listing still coming down keeps the run until it is down, so auto-join cannot start the next ride over it.
         var awaitListing = Plugin.Instance.PartyFinderListing.Busy;
         if (!awaitListing && !leaveParty && !wayHome && afterRun is null)
@@ -174,7 +176,7 @@ internal sealed partial class AutoHuntController
         return true;
     }
 
-    private static AfterRunStep? AfterRunStepFor(AutoHuntSession ending)
+    private AfterRunStep? AfterRunStepFor(AutoHuntSession ending)
     {
         var action = Plugin.Instance.Configuration.AfterRun;
         var sendCommands = PostRunCommandsDue(ending);
@@ -184,7 +186,12 @@ internal sealed partial class AutoHuntController
             return null;
         }
 
-        if (ending.DidNothing)
+        if (action == AfterRunAction.WaitInUldah && ending.Outcome is not (RideOutcome.AllCredited or RideOutcome.ConductorQuiet))
+        {
+            return null;
+        }
+
+        if (ending.DidNothing && (action != AfterRunAction.WaitInUldah || progress.FlagsFollowed == 0))
         {
             Diag($"Run ended by its stop condition without doing any work; skipping chat commands and after-run action {action}.");
             return null;

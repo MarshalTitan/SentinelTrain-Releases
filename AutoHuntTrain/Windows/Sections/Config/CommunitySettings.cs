@@ -40,8 +40,6 @@ internal static class CommunitySettings
             var radius = c.WaitingSpreadRadiusMeters;
             if (SettingsControls.StepperRow(Loc.T(L.Community.WaitRadius), radius.ToString(), Loc.T(L.Community.WaitSpreadHelp), "##aht_wait_radius", ref radius, 3, 12, 1)) { c.WaitingSpreadRadiusMeters = radius; c.SaveDebounced(); }
             if (SettingsControls.StepperRow(Loc.T(L.Community.Hold), hold.ToString(), Loc.T(L.Community.HoldHelp), "##aht_s_hold", ref hold, 0, 120, 5)) { c.HoldAfterSRankSeconds = hold; c.SaveDebounced(); }
-            var reopen = c.ReopenOwnedPartyFinder;
-            if (SettingsControls.ToggleRow(Loc.T(L.Community.Reopen), Loc.T(L.Community.ReopenHelp), "##aht_pf_reopen", ref reopen)) { c.ReopenOwnedPartyFinder = reopen; c.SaveDebounced(); }
             foreach (var aetheryte in Core.Travel.ZoneAetherytes.TeleportableIn(ECommons.DalamudServices.Svc.ClientState.TerritoryType).Span)
             {
                 if (!Core.Travel.ZoneAetherytes.IsAttuned(aetheryte.Id)) continue;
@@ -50,6 +48,5 @@ internal static class CommunitySettings
             }
         }
         Gw.EndSection();
-        ConductorBoardSettings.Draw();
     }
 }
