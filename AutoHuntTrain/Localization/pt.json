@@ -52,6 +52,7 @@
   "train.stayForNextHelp": "Com a entrada automática ligada, quando um trem deste data center que ela pegaria parte em até 20 minutos, pula a volta para casa e a ação pós-viagem e deixa a entrada automática pegá-lo.",
   "train.after.stay.name": "Ficar onde está",
   "train.after.stay.detail": "Apenas parar. Você fica onde o último alvo caiu.",
+  "changelog.sentinel.rideCatchUp": "Após aguardar um quadro, a viagem continua na thread do jogo. Ao entrar em um trem em andamento com horário estimado, a busca começa na primeira área da rota.",
   "changelog.sentinel.riderStandby": "Volte ao eterito de Ul'dah entre trens. As configurações de avisos e de grupo agora se concentram em participar dos trens.",
   "train.after.uldah.name": "Voltar a Ul'dah e aguardar",
   "train.after.uldah.detail": "Aguarde no eterito principal de Ul'dah no mundo atual. Com a entrada automática ativada, um trem elegível tem prioridade.",

@@ -5,6 +5,12 @@ Sentinel Train is an independent Dalamud API 15 hunt-train plugin maintained by 
 Based on Auto Hunt Train by XeldarAlz  
 https://gitlab.com/grindless/ffxiv-autohunttrain
 
+## Changes in 0.1.0.3
+
+Click **Ride** on a listed train to travel to its world and catch up. Ride and movement tasks now resume on the game thread after waiting for a frame. For a train already marked in progress, a known departure time guides the route estimate. If the post omitted the departure time, the rider starts listening from the first zone on the known route and checks subsequent zones while the listing is current.
+
+If another workflow blocks a start, the chat message and ride log identify the blocker.
+
 ## Changes in 0.1.0.2
 
 Select **Settings → Ride → When the ride ends → Return to Ul'dah and wait** to park at the main Ul'dah aetheryte on the current world after a completed ride. With auto-join enabled, a train that passes your feed rules takes priority. Your existing after-ride selection carries forward.

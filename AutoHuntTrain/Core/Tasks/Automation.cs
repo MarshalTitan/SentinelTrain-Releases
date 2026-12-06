@@ -17,7 +17,9 @@ public abstract class AutoTask
     internal void Run(Action completed)
     {
         if (Interlocked.Exchange(ref started, 1) != 0) throw new InvalidOperationException("Task was already started.");
-        _ = Svc.Framework.RunOnTick(async () =>
+        // Run keeps the framework scheduler across frame waits. RunOnTick hides it,
+        // so a continuation reading the character or issuing a teleport can run on the thread pool.
+        _ = Svc.Framework.Run(async () =>
         {
             try
             {

@@ -11,9 +11,10 @@ internal sealed partial class AutoHuntController
     // Shared entry point for feed and details buttons. Existing train behaviour stays in StartRide; an S rank receives
     // its own task because it has one reported target and no conductor, flags, catch-up route or expected mark total.
     public bool StartAnnouncement(Announcement announcement)
-        => announcement.IsSRank
-            ? StartSRank(announcement)
-            : StartRide(announcement);
+    {
+        Diag($"Manual {(announcement.IsSRank ? "S-Hunt" : "Ride")} requested for {announcement.World.Name} (announcement {announcement.Id}).");
+        return announcement.IsSRank ? StartSRank(announcement) : StartRide(announcement);
+    }
 
     public bool StartSRank(Announcement announcement)
     {

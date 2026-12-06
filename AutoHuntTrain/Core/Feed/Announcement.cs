@@ -72,9 +72,9 @@ internal readonly record struct Announcement(
     public DateTime LatestStartAtUtc => StartIsGuessed ? StartAtUtc + GuessedStartGrace : StartAtUtc;
     public bool InProgressAt(DateTime nowUtc) => nowUtc - LatestStartAtUtc > InProgressAfter;
 
-    // Only a start the post gave tells how far along its route the train has got; a ride on a train whose start was
-    // guessed goes to the start zone instead.
-    public bool CatchUpDueAt(DateTime nowUtc) => IsTrain && !StartIsGuessed && InProgressAt(nowUtc);
+    public bool CatchUpDueAt(DateTime nowUtc) => IsTrain && InProgressAt(nowUtc);
+
+    public bool PastTrainListingAt(DateTime nowUtc) => nowUtc - LatestStartAtUtc > ListedAfterStart;
 
     public bool SameTrainAs(in Announcement other, TimeSpan tolerance)
         => IsTrain

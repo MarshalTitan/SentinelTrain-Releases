@@ -52,6 +52,7 @@
   "train.stayForNextHelp": "Con la unión automática activada, cuando un tren de este centro de datos que ella tomaría sale en menos de 20 minutos, se omiten la vuelta a casa y la acción al terminar y la unión automática lo toma.",
   "train.after.stay.name": "Quedarte donde estés",
   "train.after.stay.detail": "Solo parar. Te quedas donde cayó el último objetivo.",
+  "changelog.sentinel.rideCatchUp": "Tras esperar un fotograma, el viaje continúa en el hilo del juego. Si la hora de salida de un tren en marcha es estimada, la búsqueda comienza en la primera zona de su ruta.",
   "changelog.sentinel.riderStandby": "Vuelve al eterito de Ul'dah entre trenes. Los ajustes de avisos y grupo ahora se centran en unirse a los trenes.",
   "train.after.uldah.name": "Volver a Ul'dah y esperar",
   "train.after.uldah.detail": "Espera junto al eterito principal de Ul'dah en tu mundo actual. Si la unión automática está activa, un tren apto tiene prioridad.",

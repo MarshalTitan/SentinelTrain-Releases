@@ -52,6 +52,7 @@
   "train.stayForNextHelp": "Avec la participation automatique activée, quand un train de ce centre de données qu'elle prendrait part dans les 20 minutes, le retour et l'action de fin de trajet sont ignorés et la participation automatique le prend.",
   "train.after.stay.name": "Rester sur place",
   "train.after.stay.detail": "Simplement s'arrêter. Vous restez là où la dernière cible est tombée.",
+  "changelog.sentinel.rideCatchUp": "Après l’attente d’une image, le trajet reprend sur le fil d’exécution du jeu. Pour un train en cours dont l’heure de départ est estimée, la recherche commence dans la première zone du parcours.",
   "changelog.sentinel.riderStandby": "Retour à l’éthérite d’Ul’dah entre deux trains. Les réglages du flux et du groupe sont désormais centrés sur la participation aux trains.",
   "train.after.uldah.name": "Retourner à Ul’dah et attendre",
   "train.after.uldah.detail": "Attendre à l’éthérite principale d’Ul’dah sur le Monde actuel. Si la participation automatique est activée, un train admissible est prioritaire.",

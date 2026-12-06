@@ -41,13 +41,13 @@ internal sealed partial class AutoRide
 
     private async Task<bool> FollowRouteUntilHeard(Announcement plan, TrainRoute route)
     {
-        var elapsed = DateTime.UtcNow - plan.StartAtUtc;
-        var ahead = FirstCatchUpStep(elapsed, route);
+        var elapsed = DateTime.UtcNow - plan.LatestStartAtUtc;
+        var ahead = plan.StartIsGuessed ? 0 : FirstCatchUpStep(elapsed, route);
+        var zone = TerritoryNames.Of(route.ZoneAt(ahead));
+        var timing = plan.StartIsGuessed ? "The announcement gave no departure time." : $"The train started {elapsed.TotalMinutes:F0} minutes ago.";
         progress.SetRidePhase(RidePhase.CatchingUp);
-        Diag(ahead == 0
-            ? $"Ride: the {ExpansionGroups.Name(plan.Group)} train on {plan.World.Name} started {elapsed.TotalMinutes:F1} min ago, within a zone's {route.MinutesPerZone:F1} min of counting as in progress, so it may not have left {StartZoneName()} yet; listening there first along the {route.Expansion.ShortName()} route {RouteText(route)}"
-            : $"Ride: the {ExpansionGroups.Name(plan.Group)} train on {plan.World.Name} started {elapsed.TotalMinutes:F1} min ago and has left {StartZoneName()}; at {route.MinutesPerZone:F1} min a zone it should be {ahead} zone(s) along the {route.Expansion.ShortName()} route {RouteText(route)}");
-        Svc.Chat.Print($"{AhtConstants.LogPrefix} The train started {elapsed.TotalMinutes:F0} minutes ago; catching up with it along its usual route.");
+        Diag($"Ride: catching up to the {ExpansionGroups.Name(plan.Group)} train on {plan.World.Name}. {timing} Searching from {zone} (stop {ahead + 1}/{route.Length}) along {RouteText(route)}.");
+        Svc.Chat.Print($"{AhtConstants.LogPrefix} {timing} Catching up from {zone}.");
         for (var step = ahead; step < route.Length; step++)
         {
             if (CancelToken.IsCancellationRequested)
@@ -63,7 +63,7 @@ internal sealed partial class AutoRide
 
             if (PastListing(plan))
             {
-                EndCatchUp($"the train is more than {Announcement.ListedAfterStart.TotalMinutes:F0} minutes past its start");
+                EndCatchUp("the train announcement has expired");
                 return false;
             }
 
@@ -212,7 +212,7 @@ internal sealed partial class AutoRide
         && catchUpRoute.Contains(post.TerritoryId);
 
     private static bool PastListing(in Announcement plan)
-        => DateTime.UtcNow - plan.StartAtUtc > Announcement.ListedAfterStart;
+        => plan.PastTrainListingAt(DateTime.UtcNow);
 
     private void EndCatchUp(string reason)
     {

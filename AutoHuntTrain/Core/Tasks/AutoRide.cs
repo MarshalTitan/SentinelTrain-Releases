@@ -127,9 +127,9 @@ internal sealed partial class AutoRide : AutoCommon
         listener.Posted += onPosted;
         listener.Spoken += onSpoken;
         lastFlagAtMs = Environment.TickCount64;
-        await HoldCombatMovementAndSettle(Scope);
         try
         {
+            await HoldCombatMovementAndSettle(Scope);
             await BattleGearset.PrepareForRide(session, CancelToken);
             AdoptConductor();
             if (announcement is { } plan)

@@ -52,6 +52,7 @@
   "train.stayForNextHelp": "Otomatik katılım açıkken, bu veri merkezinde otomatik katılımın alacağı bir tren 20 dakika içinde başlıyorsa eve dönüşü ve yolculuk sonrası eylemi atla ve treni otomatik katılıma bırak.",
   "train.after.stay.name": "Olduğun yerde kal",
   "train.after.stay.detail": "Sadece dur. Son hedefin düştüğü yerde kalırsınız.",
+  "changelog.sentinel.rideCatchUp": "Bir kare bekledikten sonra yolculuk oyunun iş parçacığında devam eder. Kalkış saati tahmini olan ve yola çıkmış bir tren, rotasının ilk bölgesinden itibaren aranır.",
   "changelog.sentinel.riderStandby": "Trenler arasında Ul'dah eteritine dönün. Akış ve grup ayarları artık trenlere katılmaya odaklanıyor.",
   "train.after.uldah.name": "Ul'dah'ya dön ve bekle",
   "train.after.uldah.detail": "Bulunduğun dünyada Ul'dah'nın ana eteritinde bekle. Otomatik katılım açıkken uygun bir tren önceliklidir.",

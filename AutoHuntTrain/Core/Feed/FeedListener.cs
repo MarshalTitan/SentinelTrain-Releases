@@ -640,7 +640,7 @@ internal sealed class FeedListener : IDisposable
     private static bool IsExpired(in Announcement announcement, DateTime nowUtc)
         => announcement.IsSRank
             ? SRankFeedPolicy.IsExpired(announcement, nowUtc)
-            : announcement.LatestStartAtUtc < nowUtc - Announcement.ListedAfterStart;
+            : announcement.PastTrainListingAt(nowUtc);
 
     private enum KeepPriority : byte
     {

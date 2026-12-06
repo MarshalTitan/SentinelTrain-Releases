@@ -52,6 +52,7 @@
   "train.stayForNextHelp": "开启自动加入时，如果本数据中心有自动加入会接手的列车在 20 分钟内发车，则跳过返回主世界和行程结束后的操作，交由自动加入接手。",
   "train.after.stay.name": "留在原地",
   "train.after.stay.detail": "直接停止。你会停留在最后一个目标倒下的地方。",
+  "changelog.sentinel.rideCatchUp": "等待一帧后，行程会继续在游戏线程上执行。加入发车时间为估算值的行进中狩猎车时，会从路线的第一个区域开始寻找。",
   "changelog.sentinel.riderStandby": "可在两趟狩猎车之间返回乌尔达哈的以太之光。信息流和小队设置现以跟车功能为主。",
   "train.after.uldah.name": "返回乌尔达哈并等待",
   "train.after.uldah.detail": "在当前服务器的乌尔达哈主以太之光旁等待。开启自动加入时，优先加入符合条件的狩猎车。",

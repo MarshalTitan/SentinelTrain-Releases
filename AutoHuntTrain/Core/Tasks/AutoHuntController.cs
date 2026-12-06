@@ -349,9 +349,7 @@ internal sealed partial class AutoHuntController
         Diag("Stop: Lifestream was busy and its travel was aborted with the ride.");
     }
 
-    // The movement library fires OnCompleted off the game thread: its await of the task does not return to the framework
-    // scheduler, and the runtime moves the continuation to the thread pool. Recording a run reads the object table, which
-    // Dalamud allows only on the game thread, so the hand-off is moved back there.
+    // Run completion may read the object table. Keep hand-off on the framework thread.
     private void RunTask(AutoCommon task, Action onCompleted)
     {
         currentTask = task;
@@ -381,8 +379,21 @@ internal sealed partial class AutoHuntController
 
     private bool CanAcquireRide()
     {
-        if (Plugin.Instance.ConductorBoard?.Active != true && !SpendingBreak && !Settling && Core.Ipc.NativeWorkflowPeers.Idle()) return true;
-        Diag("Ride acquisition refused while conductor, manual maintenance, unsettled cleanup or a peer workflow is active/unreadable.");
+        string? reason;
+        if (Plugin.Instance.ConductorBoard?.Active == true)
+            reason = "the conductor board is active";
+        else if (SpendingBreak)
+            reason = "a manual spending break is active";
+        else if (Settling)
+            reason = "the previous task is still finishing";
+        else
+            reason = NativeWorkflowPeers.BlockingReason();
+
+        if (reason is null)
+            return true;
+
+        RunLog.Warning($"Cannot start the ride: {reason}.");
+        ECommons.DalamudServices.Svc.Chat.PrintError($"{AhtConstants.LogPrefix} Cannot start the ride: {reason}.");
         return false;
     }
 

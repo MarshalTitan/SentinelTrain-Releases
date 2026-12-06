@@ -225,6 +225,7 @@ internal static partial class L
         public static readonly LocString New = new("changelog.new", "New");
         public static readonly LocPlural Changes = new("changelog.changes", "{0} change", "{0} changes");
 
+        public static readonly LocString RideCatchUp = new("changelog.sentinel.rideCatchUp", "Ride keeps travel on the game thread after a frame wait. Joining an in-progress train with an estimated start searches from the first zone on its route.");
         public static readonly LocString RiderStandby = new("changelog.sentinel.riderStandby", "Return to the Ul'dah aetheryte between trains. Feed and Party settings now focus on joining rides.");
         public static readonly LocString[] Release1600 =
         [

@@ -1,6 +1,6 @@
 <Project>
   <PropertyGroup>
-    <Version>0.1.0.2</Version>
+    <Version>0.1.0.3</Version>
     <Authors>MarshalTitan</Authors>
     <Copyright>Copyright (c) 2026 Xeldar Alz and MarshalTitan</Copyright>
     <PackageProjectUrl>https://github.com/MarshalTitan/SentinelTrain</PackageProjectUrl>

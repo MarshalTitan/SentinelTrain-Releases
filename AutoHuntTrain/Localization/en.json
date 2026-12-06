@@ -52,6 +52,7 @@
   "train.stayForNextHelp": "With auto-join on, when a train on this data center that auto-join would take starts within 20 minutes, skip the way home and the after-ride action and let auto-join take it.",
   "train.after.stay.name": "Stay where you are",
   "train.after.stay.detail": "Just stop. You're left standing wherever the last mark fell.",
+  "changelog.sentinel.rideCatchUp": "Ride keeps travel on the game thread after a frame wait. Joining an in-progress train with an estimated start searches from the first zone on its route.",
   "changelog.sentinel.riderStandby": "Return to the Ul'dah aetheryte between trains. Feed and Party settings now focus on joining rides.",
   "train.after.uldah.name": "Return to Ul'dah and wait",
   "train.after.uldah.detail": "Wait at the main Ul'dah aetheryte on your current world. An eligible train takes priority when auto-join is on.",

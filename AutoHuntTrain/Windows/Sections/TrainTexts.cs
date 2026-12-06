@@ -84,9 +84,7 @@ internal static class TrainTexts
         return cache.Set(key, Loc.Plural(L.Feed.ReportedAgo, minutes));
     }
 
-    // A ride on a train in progress catches up with it, unless there is no route to catch up along or its start was
-    // only guessed. One-off S ranks never catch up along a route, even though their compatibility StartAtUtc contains
-    // the report time.
+    // Both the button and the journey use the same in-progress and route checks.
     public static bool CatchesUp(in Announcement announcement, DateTime nowUtc)
         => announcement.CatchUpDueAt(nowUtc)
             && TrainRoutes.TryFor(announcement, out _);

@@ -5,32 +5,50 @@ namespace AutoHuntTrain.Core.Ipc;
 
 internal static class NativeWorkflowPeers
 {
-    public static bool Idle()
+    private static readonly (string Name, string Gate)[] peers =
+    [
+        ("AutoHuntTrain", "AutoHuntTrain.Workflow.IsBusy"),
+        ("AutoShopper", "AutoShopper.Workflow.IsBusy"),
+        ("AutoGcSupply", "AutoGcSupply.Workflow.IsBusy"),
+        ("AutoSeller", "AutoSeller.Workflow.IsBusy"),
+        ("Questionable", "Questionable.IsRunning"),
+        ("Artisan", "Artisan.IsBusy"),
+    ];
+
+    public static bool Idle() => BlockingReason() is null;
+
+    public static string? BlockingReason()
     {
-        // Public active-work signals do not prove that every third-party staged queue is empty.
-        foreach (var (name, gateName) in new[]
+        var installed = Svc.PluginInterface.InstalledPlugins;
+        foreach (var (name, gate) in peers)
         {
-            ("AutoHuntTrain", "AutoHuntTrain.Workflow.IsBusy"),
-            ("AutoShopper", "AutoShopper.Workflow.IsBusy"), ("AutoGcSupply", "AutoGcSupply.Workflow.IsBusy"),
-            ("AutoSeller", "AutoSeller.Workflow.IsBusy"), ("Questionable", "Questionable.IsRunning"), ("Artisan", "Artisan.IsBusy")
-        })
-        {
-            if (!Svc.PluginInterface.InstalledPlugins.Any(p => p.IsLoaded && p.InternalName == name)) continue;
-            try
-            {
-                var gate = Svc.PluginInterface.GetIpcSubscriber<bool>(gateName);
-                if (!gate.HasFunction || gate.InvokeFunc()) return false;
-            }
-            catch { return false; }
+            if (installed.Any(plugin => plugin.IsLoaded && plugin.InternalName == name)
+                && ReadActivity(name, gate) is { } reason)
+                return reason;
         }
-        var daily = Svc.PluginInterface.InstalledPlugins.FirstOrDefault(p => p.IsLoaded && p.InternalName == "AutoDailyTribes");
-        if (daily is null) return true;
+
+        var daily = installed.FirstOrDefault(plugin => plugin.IsLoaded && plugin.InternalName == "AutoDailyTribes");
+        return daily is null ? null : ReadActivity(daily.InternalName, "AutoDailyTribes.Workflow.IsBusy", daily.Version);
+    }
+
+    private static string? ReadActivity(string name, string gateName, Version? dailyVersion = null)
+    {
         try
         {
-            var gate = Svc.PluginInterface.GetIpcSubscriber<bool>("AutoDailyTribes.Workflow.IsBusy");
-            var available = gate.HasFunction;
-            return DailyWorkflowContract.Idle(daily.Version, available, available ? gate.InvokeFunc() : null);
+            var gate = Svc.PluginInterface.GetIpcSubscriber<bool>(gateName);
+            if (!gate.HasFunction)
+            {
+                if (dailyVersion is not null && DailyWorkflowContract.Idle(dailyVersion, available: false, busy: null))
+                    return null;
+
+                return $"{name} is loaded but its activity check is unavailable ({gateName})";
+            }
+
+            return gate.InvokeFunc() ? $"{name} reports an active workflow" : null;
         }
-        catch { return false; }
+        catch (Exception exception)
+        {
+            return $"{name}'s activity check failed ({gateName}, {exception.GetType().Name})";
+        }
     }
 }
