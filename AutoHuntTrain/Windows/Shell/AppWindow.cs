@@ -188,6 +188,10 @@ public sealed class AppWindow : Window, IDisposable
         var windowRounding = Styling.WindowRounding * scale;
         var dl = ImGui.GetWindowDrawList();
 
+        if (collapse < 0.999f)
+            Ambient.Draw(dl, windowPos, windowPos + windowSize, opacity);
+
+        using var foreground = SentinelWindowOpacity.PushForeground(opacity);
         if (collapse >= 0.999f)
         {
             HeaderBar.Draw(this, plugin, windowPos, windowSize.X, headerHeight, windowRounding, compact: true);
@@ -196,10 +200,10 @@ public sealed class AppWindow : Window, IDisposable
 
         if (!sizeDriven) expandedSize = windowSize / scale;
 
-        Ambient.Draw(dl, windowPos, windowPos + windowSize, opacity);
         HeaderBar.Draw(this, plugin, windowPos, windowSize.X, headerHeight, windowRounding, compact: false);
 
-        using var bodyAlpha = ImRaii.PushStyle(ImGuiStyleVar.Alpha, MathF.Max(0.001f, 1f - collapse));
+        using var bodyAlpha = ImRaii.PushStyle(ImGuiStyleVar.Alpha,
+            ImGui.GetStyle().Alpha * MathF.Max(0.001f, 1f - collapse));
         DrawBody(windowPos, windowSize, headerHeight, windowRounding);
         if (!sizeDriven) DrawResizeGrip(dl, windowPos + windowSize);
     }

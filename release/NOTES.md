@@ -1,1 +1,1 @@
-Compacts the main header, navigation and dependency cards. The header adds a saved window background opacity control. Dependency cards distinguish missing, disabled and loaded copies, and show when the existing BossMod check reports an unavailable IPC.
+The main-window slider now fades controls and menus at half the background rate, down to 20% background and 60% control opacity. Loaded dependencies use a compact green badge.

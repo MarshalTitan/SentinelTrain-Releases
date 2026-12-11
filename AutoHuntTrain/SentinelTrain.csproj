@@ -24,8 +24,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="MarshalTitan.SentinelCore" Version="[0.4.1.6]" />
-    <PackageReference Include="MarshalTitan.SentinelCore.UI" Version="[0.4.1.6]" />
+    <PackageReference Include="MarshalTitan.SentinelCore" Version="[0.4.1.7]" />
+    <PackageReference Include="MarshalTitan.SentinelCore.UI" Version="[0.4.1.7]" />
     <PackageReference Include="Glasswork.Dalamud" Version="0.1.0-beta.3" />
     <!-- The glass renderer compiles against Dalamud's own TerraFX, which must never ship a second time. -->
     <Reference Include="TerraFX.Interop.Windows">
