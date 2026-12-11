@@ -4,6 +4,7 @@ using Dalamud.Interface.Utility;
 using Dalamud.Interface.Utility.Raii;
 using Dalamud.Interface.Windowing;
 using System.Numerics;
+using SentinelCore.UI;
 
 namespace AutoHuntTrain.Windows.Shell;
 
@@ -110,6 +111,8 @@ public sealed class AppWindow : Window, IDisposable
         bodyFont = Fonts.PushBody();
         chrome = Styling.PushChrome(Vector2.Zero);
         AdvanceCollapse();
+        var alpha = SentinelWindowOpacity.Normalize(plugin.Configuration.WindowOpacity);
+        if (alpha < 1f) ImGui.SetNextWindowBgAlpha(Styling.WindowBg.W * alpha);
 
         var wasSizeDriven = sizeDriven;
         sizeDriven = compact || collapse > 0f;
@@ -170,9 +173,10 @@ public sealed class AppWindow : Window, IDisposable
 
     public override void Draw()
     {
+        var opacity = SentinelWindowOpacity.Normalize(plugin.Configuration.WindowOpacity);
         if (Themes.UsesGlass)
         {
-            plugin.GlassworkHost.DrawWindowBackground(Styling.WindowRounding, Themes.GlassAmount, Themes.IsLight);
+            plugin.GlassworkHost.DrawWindowBackground(Styling.WindowRounding, Themes.GlassAmount * opacity, Themes.IsLight);
         }
 
         var scale = ImGuiHelpers.GlobalScale;
@@ -192,7 +196,7 @@ public sealed class AppWindow : Window, IDisposable
 
         if (!sizeDriven) expandedSize = windowSize / scale;
 
-        Ambient.Draw(dl, windowPos, windowPos + windowSize);
+        Ambient.Draw(dl, windowPos, windowPos + windowSize, opacity);
         HeaderBar.Draw(this, plugin, windowPos, windowSize.X, headerHeight, windowRounding, compact: false);
 
         using var bodyAlpha = ImRaii.PushStyle(ImGuiStyleVar.Alpha, MathF.Max(0.001f, 1f - collapse));

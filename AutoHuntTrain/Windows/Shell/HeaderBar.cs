@@ -6,6 +6,7 @@ using Dalamud.Interface.Utility;
 using Glasswork;
 using Glasswork.Backend;
 using System.Numerics;
+using SentinelCore.UI;
 
 namespace AutoHuntTrain.Windows.Shell;
 
@@ -19,10 +20,10 @@ internal static class HeaderBar
     private const float CompactBarWidth = 90f;
     private const float MinimumPillRoom = 80f;
 
-    // Room the window keeps for the bar's buttons when it is shrunk; Glasswork's buttons may differ slightly by theme.
-    private const float ButtonAllowance = 30f;
+    private const float OpacityGap = 8f;
+    private static float OpacityWidth => 76f * ImGuiHelpers.GlobalScale;
 
-    public const float MinimumWidth = PadX * 2f + IconBox + 12f + ButtonAllowance * ButtonCount + ButtonGap * (ButtonCount - 1);
+    public const float MinimumWidth = 390f;
 
     private static readonly string closeGlyph = FontAwesomeIcon.Times.ToIconString();
     private static readonly string minimizeGlyph = FontAwesomeIcon.ChevronDown.ToIconString();
@@ -34,7 +35,7 @@ internal static class HeaderBar
     public static bool HandleDrag(Vector2 windowPos, float width, float height)
     {
         var scale = ImGuiHelpers.GlobalScale;
-        var dragWidth = width - PadX * scale - ButtonsWidth() - 8f * scale;
+        var dragWidth = width - PadX * scale - ButtonsWidth() - OpacityWidth - 2f * OpacityGap * scale;
         ImGui.SetCursorScreenPos(windowPos);
         ImGui.InvisibleButton("##aht_drag", new Vector2(MathF.Max(1f, dragWidth), height));
         var doubleClicked = ImGui.IsItemHovered() && ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left);
@@ -71,11 +72,13 @@ internal static class HeaderBar
         AppIcon.Draw(drawList, iconMin, iconMin + new Vector2(iconBox, iconBox), 7f * scale);
 
         var buttonsLeft = end.X - padX - ButtonsWidth();
+        var opacityLeft = buttonsLeft - OpacityWidth - OpacityGap * scale;
+        var textRight = opacityLeft - OpacityGap * scale;
         var x = iconMin.X + iconBox + 12f * scale;
         using (Fonts.PushHeadline())
         {
             var titleSize = TextDraw.Measure(Title);
-            if (x + titleSize.X <= buttonsLeft)
+            if (x + titleSize.X <= textRight)
             {
                 TextDraw.At(Title, new Vector2(x, midY - titleSize.Y * 0.5f), Styling.TextStrong);
                 x += titleSize.X + 14f * scale;
@@ -83,7 +86,7 @@ internal static class HeaderBar
         }
 
         var info = ReadyState.Resolve(plugin.Controller);
-        var pillEnd = DrawStatusPill(info, x, buttonsLeft, midY);
+        var pillEnd = DrawStatusPill(info, x, textRight, midY);
         if (pillEnd > x)
         {
             x = pillEnd + 14f * scale;
@@ -91,9 +94,20 @@ internal static class HeaderBar
 
         if (compact)
         {
-            DrawCompactInfo(plugin, info, x, buttonsLeft - 14f * scale, midY);
+            DrawCompactInfo(plugin, info, x, textRight, midY);
         }
 
+        else if (x < textRight)
+        {
+            var page = NavRail.Label(window.Current);
+            var size = TextDraw.Measure(page);
+            if (x + size.X <= textRight)
+                TextDraw.At(page, new Vector2(x, midY - size.Y * 0.5f), Styling.TextSecondary);
+        }
+
+        var config = plugin.Configuration;
+        ImGui.SetCursorScreenPos(new Vector2(opacityLeft, midY - ImGui.GetTextLineHeight() * 0.5f - 2f * scale));
+        new SentinelWindowOpacity(config.WindowOpacity, value => config.WindowOpacity = value, config.Save).Draw(OpacityWidth, scale);
         DrawButtons(window, end, midY, compact);
     }
 
