@@ -17,7 +17,8 @@ foreach ($path in 'LICENSE.md','NOTICE','TRADEMARK.md','THIRD-PARTY-NOTICES.md',
 $package = Get-Content (Join-Path $stage 'SentinelTrain.json') -Raw | ConvertFrom-Json
 $catalog = @(Get-Content repo.json -Raw | ConvertFrom-Json)[0]
 if ($package.InternalName -ne 'SentinelTrain' -or $package.AssemblyVersion -ne $version -or $package.DalamudApiLevel -ne 15) { throw 'Plugin identity mismatch' }
-foreach ($name in 'Name','Author','InternalName','AssemblyVersion','DalamudApiLevel') {
+if ([version]$catalog.AssemblyVersion -gt [version]$version) { throw 'Package version is older than the published catalog' }
+foreach ($name in 'Name','Author','InternalName','DalamudApiLevel') {
   if ($package.$name -ne $catalog.$name) { throw "Catalog differs from package for $name" }
 }
 foreach ($path in 'Images/Icon.png','Fonts/NotoSans-Medium-Latin.ttf','Fonts/OFL-NotoSans.txt','Localization/en.json','notices/Glasswork-MIT.txt') {
