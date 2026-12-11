@@ -30,6 +30,8 @@ internal static class NavRail
         new(AppWindow.Page.About,     FontAwesomeIcon.InfoCircle.ToIconString(), L.Shell.NavAbout),
     ];
 
+    public static string Label(AppWindow.Page page) => Loc.T(entries[(int)page].Label);
+
     public static AppWindow.Page? Draw(AppWindow.Page current, Plugin plugin)
     {
         var scale = ImGuiHelpers.GlobalScale;

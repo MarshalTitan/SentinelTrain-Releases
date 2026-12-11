@@ -26,6 +26,8 @@ public sealed partial class Configuration : IPluginConfiguration
 
     public bool LightTheme { get; set; }
 
+    public float WindowOpacity { get; set; } = 1f;
+
     // The bundled hunt preset is rewritten in the combat plugin only while this trails its revision, so edits to it survive otherwise.
     public int BundledCombatPresetRevision { get; set; }
 
