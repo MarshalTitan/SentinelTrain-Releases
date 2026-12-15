@@ -1,6 +1,8 @@
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Utility;
 using System.Numerics;
+using Dalamud.Interface.Utility.Raii;
+using SentinelCore.UI;
 
 namespace AutoHuntTrain.Windows;
 
@@ -68,7 +70,7 @@ internal static class Paint
     public static void Surface(ImDrawListPtr dl, Vector2 min, Vector2 max, float rounding, Vector4 tint, Vector4 border, bool topLight = true, float borderThickness = 1f)
     {
         Panel(dl, min, max, rounding);
-        if (tint.W > 0f) Fill(dl, min, max, tint, rounding);
+        if (tint.W > 0f) Fill(dl, min, max, SentinelWindowOpacity.Background(tint), rounding);
         if (topLight) TopLight(dl, min, max, rounding);
         Stroke(dl, min, max, border, rounding, borderThickness);
     }
@@ -83,6 +85,9 @@ internal static class Paint
 
     public static void Panel(ImDrawListPtr dl, Vector2 min, Vector2 max, float rounding)
     {
+        // Scope the canvas adjustment to the panel material. Its controls keep the foreground alpha.
+        using var surface = ImRaii.PushStyle(ImGuiStyleVar.Alpha,
+            ImGui.GetStyle().Alpha * SentinelWindowOpacity.Background(Vector4.One).W);
         var host = Plugin.Instance.GlassworkHost;
         var look = host.Look;
         Glasswork.Backend.Paint.Material(dl, new Glasswork.Rect(min, max), new Glasswork.Corners(rounding, rounding, rounding, rounding), look.CornerStyle,
@@ -96,7 +101,7 @@ internal static class Paint
         if (elevated) Shadow(dl, min, max, rounding, 10f * ImGuiHelpers.GlobalScale, 0.5f);
 
         Panel(dl, min, max, rounding);
-        Fill(dl, min, max, Styling.WithAlpha(accent, tint * AccentWash + hover * HoverWash), rounding);
+        Fill(dl, min, max, Styling.WithAlpha(accent, tint * AccentWash * SentinelWindowOpacity.Background(Vector4.One).W + hover * HoverWash), rounding);
         TopLight(dl, min, max, rounding);
         Stroke(dl, min, max, AccentBorder(accent, tint, hover), rounding);
     }
@@ -114,7 +119,7 @@ internal static class Paint
             bottom = Vector4.Lerp(bottom, Styling.Surface1, hover * 0.6f);
         }
 
-        var alpha = Themes.UsesGlass ? Styling.CardBg.W : SolidTileAlpha;
+        var alpha = (Themes.UsesGlass ? Styling.CardBg.W : SolidTileAlpha) * SentinelWindowOpacity.Background(Vector4.One).W;
         Gradient(dl, min, max, top with { W = alpha }, bottom with { W = alpha }, rounding);
         TopLight(dl, min, max, rounding);
         Stroke(dl, min, max, AccentBorder(accent, tint, hover), rounding);
