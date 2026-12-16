@@ -32,7 +32,7 @@ internal sealed partial class AutoRide : AutoCommon
     // Room for a teleport, an instance change and the longest flight a zone allows, well inside the idle limit.
     internal const int LegBudgetMs = 20 * TimeUnits.MillisecondsPerMinute;
     // A conductor flags where the mark stands, and it roams a little before the pull.
-    private const float FlagMarkRadiusMeters = 80f;
+    private const float FlagMarkRadiusMeters = 32f;
     private const int MarkHealthSampleMs = 250;
     private const float EngageAtOnceBelowHealth = 0.5f;
     private const int QuietEndMinutesMin = 2;
@@ -97,6 +97,7 @@ internal sealed partial class AutoRide : AutoCommon
     // When the character reached the train's start; on a guessed start only a flag heard from then on picks a conductor.
     private DateTime startReachedAtUtc = DateTime.MaxValue;
     private int seenFeedVersion = -1;
+    private int conductorFeedVersion = -1;
     private long nextUpkeepCheckAtMs;
     // The zone a party member's teleport, accepted during the ride, took the character into; spent by the next leg.
     private uint offeredTerritoryId;
@@ -112,7 +113,7 @@ internal sealed partial class AutoRide : AutoCommon
         session.CombinedTrain |= announcement?.CombinedTrain == true;
         onPosted = OnPosted;
         onSpoken = OnSpoken;
-        interrupted = () => hasPending || conductorEnded || InstanceInterruptNeeded();
+        interrupted = () => hasPending || conductorEnded || InstanceInterruptNeeded() || StopLeg();
         sampleMarkHealth = SampleMarkHealth;
     }
 
@@ -207,6 +208,12 @@ internal sealed partial class AutoRide : AutoCommon
 
     private void SetConductor(in ConductorIdentity identity, ConductorSource source)
     {
+        if (conductor.IsSet && !conductor.SameAs(identity))
+        {
+            hasPending = hasHeldFlag = hasInstanceRequest = thanked = false;
+            instanceRequestHandled = false;
+            hasArrivedFlag = false;
+        }
         conductor = identity;
         session.Conductor = identity;
         session.ConductorSource = source;
@@ -235,6 +242,20 @@ internal sealed partial class AutoRide : AutoCommon
             Diag($"Ride: {Conductor.Describe(manual)} was set by hand after the ride started and is followed instead");
         }
 
+        // A later relay can fill the conductor on the same listing. Only that listing can
+        // supersede a guess, and a manual choice always wins.
+        var feed = Plugin.Instance.Feed;
+        if (session.ConductorSource is ConductorSource.None or ConductorSource.Picked
+            && announcement is { Id: > 0 } plan && conductorFeedVersion != feed.Version)
+        {
+            conductorFeedVersion = feed.Version;
+            if (feed.TryFind(plan.Id, out var updated) && updated.IsTrain && updated.NamesConductor
+                && updated.World.Id == plan.World.Id && updated.Group == plan.Group)
+            {
+                SetConductor(updated.Conductor, ConductorSource.Announced);
+                Diag($"Ride: the updated train announcement names {Conductor.Describe(conductor)}.");
+            }
+        }
         return conductor;
     }
 
@@ -587,7 +608,7 @@ internal sealed partial class AutoRide : AutoCommon
             followingFlag = true;
             try
             {
-                await FollowFlag(flag);
+                await HandleFlag(flag);
             }
             finally
             {
@@ -638,14 +659,12 @@ internal sealed partial class AutoRide : AutoCommon
         Diag($"Ride: late join, the flag {Conductor.Describe(conductor)} posted {age.TotalSeconds:F0}s ago in {TerritoryNames.Of(latest.TerritoryId)} is followed first");
         // A call heard on the journey meets this flag here, as it would a flag heard live; left unsettled, it would cut
         // the leg short the moment it moved off.
-        pending = WithRequestedInstance(latest);
-        NoteFlagAgainstInstanceRequest(latest, pending);
-        hasPending = true;
+        OnPosted(latest);
     }
 
     private void OnPosted(FlagPost post)
     {
-        if (announcement is { } plan && post.ObservedWorldId != plan.World.Id) return;
+        if (!InRide(post) || conductorEnded) return;
         var active = RefreshConductor();
         if (active.IsSet)
         {
@@ -661,13 +680,22 @@ internal sealed partial class AutoRide : AutoCommon
 
         var heard = post;
         post = WithRequestedInstance(heard);
+        var decision = Inspect(post);
+        if (decision == RideStop.Reject || ConductorEvidence.IsChatter(post.Message)
+            || (decision != RideStop.CrystalOnly && ConductorEvidence.IsStaging(post.Message)))
+        {
+            Diag("Ride: ignored an invalid, withdrawn, dead, off-spawn or non-stop link.");
+            return;
+        }
+        var report = Plugin.Instance.ARanks.Reports.Near(post.Site, DateTime.UtcNow);
+        Diag($"Ride: checked {TerritoryNames.Of(post.TerritoryId)} within {RideSafety.Radius}y. Sonar {report}. Decision {decision}.");
         if (RepeatedFlag(post) is { } repeated)
         {
             RunLog.Debug($"Ride: flag from {Conductor.Describe(conductor)} in {TerritoryNames.Of(post.TerritoryId)} at ({post.MapX:F1}, {post.MapY:F1}){InstanceText(post)} via {post.ChatType} repeats {repeated}; ignored");
             return;
         }
 
-        if (HoldsBack(post))
+        if (decision == RideStop.FollowA && HoldsBack(post))
         {
             return;
         }
@@ -690,12 +718,12 @@ internal sealed partial class AutoRide : AutoCommon
     // A repeat of the flag being followed, the one last reached or the one waiting is the same stop posted again.
     private string? RepeatedFlag(in FlagPost post)
     {
-        if (hasPending && post.Repeats(pending))
+        if (hasPending && post.Repeats(pending) && !(post.Review?.CrystalOnly == true && pending.Review?.CrystalOnly != true))
         {
             return "the flag waiting to be followed";
         }
 
-        if (hasLegFlag && post.Repeats(legFlag))
+        if (hasLegFlag && post.Repeats(legFlag) && post.Review?.CrystalOnly != true)
         {
             return "the flag being travelled to";
         }
@@ -705,7 +733,7 @@ internal sealed partial class AutoRide : AutoCommon
             return "the flag held back from another expansion";
         }
 
-        return hasArrivedFlag && post.Repeats(arrivedFlag) ? "the flag last arrived at" : null;
+        return hasArrivedFlag && post.Repeats(arrivedFlag) && post.Review?.CrystalOnly != true ? "the flag last arrived at" : null;
     }
 
     // A conductor can flag the next train, in another expansion, before the last mark of this one is down (Discord:
@@ -783,6 +811,7 @@ internal sealed partial class AutoRide : AutoCommon
 
         hasHeldFlag = false;
         var flag = heldFlag;
+        if (!StillOurs(flag) || Inspect(flag) == RideStop.Reject) return false;
         NoteFlagAgainstInstanceRequest(flag, flag);
         pending = flag;
         hasPending = true;
@@ -798,38 +827,17 @@ internal sealed partial class AutoRide : AutoCommon
         return true;
     }
 
-    // The feed takes a conductor the post names without a world, or with one this client does not know, to be from the
-    // train's world, so a conductor visiting from another world would never be heard. The conductor a post named is
-    // known by name alone, and the world their first line comes from replaces the one the post was read with.
+    // Pin name and home world. A visiting conductor can be selected explicitly with Name@World.
     private bool FromConductor(string senderName, uint senderWorldId)
-    {
-        if (!conductor.IsSet || !string.Equals(senderName, conductor.Name, StringComparison.OrdinalIgnoreCase))
-        {
-            return false;
-        }
-
-        if (senderWorldId == conductor.WorldId)
-        {
-            return true;
-        }
-
-        if (session.ConductorSource != ConductorSource.Announced)
-        {
-            return false;
-        }
-
-        var heard = conductor with { WorldId = senderWorldId };
-        Diag($"Ride: {Conductor.Describe(heard)} posts under the name the train post gave its conductor, read as {Conductor.Describe(conductor)}; following {Conductor.Describe(heard)}");
-        SetConductor(heard, ConductorSource.Announced);
-        return true;
-    }
+        => conductor.IsSet && RideSafety.SameSpeaker(conductor.Name, conductor.WorldId, senderName, senderWorldId);
 
     private bool TryLatestFromConductor(out FlagPost post)
     {
         for (var index = 0; index < listener.Count; index++)
         {
             var candidate = listener.FromNewest(index);
-            if ((announcement is { } plan && candidate.ObservedWorldId != plan.World.Id) || !FromConductor(candidate.SenderName, candidate.SenderWorldId))
+            if (!FromConductor(candidate.SenderName, candidate.SenderWorldId)
+                || candidate.ObservedWorldId != Svc.PlayerState.CurrentWorld.RowId)
             {
                 continue;
             }
@@ -845,7 +853,7 @@ internal sealed partial class AutoRide : AutoCommon
     // Only the conductor followed can end the train or call an instance.
     private void OnSpoken(SpokenLine line)
     {
-        if (conductorEnded) return;
+        if (conductorEnded || (announcement is { } listed && listed.World.Id != Svc.PlayerState.CurrentWorld.RowId)) return;
         if (!RefreshConductor().IsSet && announcement is { } plan && Svc.PlayerState.CurrentWorld.RowId == plan.World.Id
             && FlagListener.Listening(line.ChatType) && ConductorEvidence.IsInstruction(line.Text))
         {
@@ -867,7 +875,7 @@ internal sealed partial class AutoRide : AutoCommon
         }
 
         var instance = InstanceHints.ParseStandalone(line.Text);
-        if (instance > 0)
+        if (instance > 0 && (!atDetour || hasPending))
         {
             QueueInstanceRequest(instance, line);
         }
@@ -936,8 +944,8 @@ internal sealed partial class AutoRide : AutoCommon
 
     private bool TryPickConductor(in FlagPost post)
     {
-        if (announcement is not { } plan || post.ObservedWorldId != plan.World.Id
-            || Svc.PlayerState.CurrentWorld.RowId != plan.World.Id || post.PostedAtUtc <= session.LastSettledFlagAtUtc)
+        if (announcement is not { } plan || !InRide(post)
+            || Inspect(post) is not (RideStop.FollowA or RideStop.AwaitEvidence))
             return false;
         if (catchingUp)
         {
@@ -955,7 +963,7 @@ internal sealed partial class AutoRide : AutoCommon
 
         var nearest = SpawnDistance.Nearest(post.TerritoryId, HuntMarkRegistry.RankBit(HuntMarkRank.A), post.WorldX, post.WorldZ, out var spawn);
         var stop = new ConductorEvidence.Stop(post.TerritoryId, post.Instance, post.WorldX, post.WorldZ, spawn, post.PostedAtUtc);
-        var reason = evidence.Observe(post.SenderName, post.SenderWorldId, stop, nearest, NamesZoneA(post), post.Message);
+        var reason = evidence.Observe(post.SenderName, post.SenderWorldId, stop, nearest, post.Review is { NamedA: > 0 }, post.Message);
         var distance = nearest is { } d ? $"{d:F0} yalms from nearest known A-rank spawn" : "no A-rank spawn coverage";
         RunLog.Debug($"Ride: {post.SenderName}@{post.SenderWorldId} flag in {TerritoryNames.Of(post.TerritoryId)}, {distance}; {reason ?? "waiting for corroboration"}");
         if (reason is null) return false;
@@ -965,18 +973,6 @@ internal sealed partial class AutoRide : AutoCommon
         Diag($"Ride: following {Conductor.Describe(picked)} from {reason}; {distance}");
         Svc.Chat.Print($"{AhtConstants.LogPrefix} Following {Conductor.Describe(picked)} ({reason}).");
         return true;
-    }
-
-    private static bool NamesZoneA(in FlagPost post)
-    {
-        var marks = HuntMarkRegistry.Marks;
-        for (var i = 0; i < marks.Length; i++)
-        {
-            if (marks[i].TerritoryId != post.TerritoryId || marks[i].Rank != HuntMarkRank.A) continue;
-            var name = HuntMarkRegistry.NameAt(i);
-            if (name.Length > 0 && post.Message.Contains(name, StringComparison.OrdinalIgnoreCase)) return true;
-        }
-        return false;
     }
 
     private bool TryLatestQualifying(out FlagPost post)
@@ -997,8 +993,12 @@ internal sealed partial class AutoRide : AutoCommon
     // The zone the ride is heading for: the flag waiting to be followed, else the one being travelled to.
     internal bool TryGetHeadingZone(out uint territoryId)
     {
-        territoryId = hasPending ? pending.TerritoryId : hasLegFlag ? legFlag.TerritoryId : 0u;
-        return territoryId != 0;
+        territoryId = 0;
+        if (!hasPending && !hasLegFlag) return false;
+        var flag = hasPending ? pending : legFlag;
+        if (!StillOurs(flag) || Inspect(flag) != RideStop.FollowA) return false;
+        territoryId = flag.TerritoryId;
+        return true;
     }
 
     // The one time a party member's teleport cannot cross the leg's own.
@@ -1029,6 +1029,8 @@ internal sealed partial class AutoRide : AutoCommon
         }
 
         hasPending = false;
+        if (!FreshForDeparture(flag) || !StillOurs(flag) || Inspect(flag) == RideStop.Reject
+            || CancelToken.IsCancellationRequested) return false;
         lastFlagAtMs = Environment.TickCount64;
         return true;
     }
@@ -1068,6 +1070,16 @@ internal sealed partial class AutoRide : AutoCommon
 
         if (CancelToken.IsCancellationRequested)
         {
+            return;
+        }
+
+        if (!hasPending && !conductorEnded && (legVetoed || !StillOurs(flag) || Inspect(flag) != RideStop.FollowA))
+        {
+            StopLeftoverLifestream();
+            if (StillOurs(flag) && Inspect(flag) == RideStop.CrystalOnly)
+                await CheckAtCrystal(flag, RideStop.CrystalOnly, label);
+            if (!CancelToken.IsCancellationRequested) session.LastSettledFlagAtUtc = flag.PostedAtUtc;
+            BeginWaiting();
             return;
         }
 
@@ -1147,6 +1159,8 @@ internal sealed partial class AutoRide : AutoCommon
             return;
         }
 
+        if (CancelToken.IsCancellationRequested || hasPending || conductorEnded
+            || !TrainTargetAllowed(mark.Sighting, mark.NameId, territoryId)) return;
         progress.SetRidePhase(RidePhase.Engaging);
         Diag($"{label}: engaging {name} (rank {mark.Rank}, {PullText(mark)}) {mark.Sighting.DistanceToHitbox:F0}m away, {SecondsSince(arrivedAtMs)}s after arriving");
         var outcome = await FightSightedMark(mark, territoryId);
@@ -1181,17 +1195,13 @@ internal sealed partial class AutoRide : AutoCommon
         return await HumanDelay(HumanAction.Engage, label);
     }
 
-    // Stays put, mounted or not, until a mark of the zone stands near the flag and someone has pulled it, unless the
-    // player would rather pull. A newer flag ends the wait: the train has moved on. So does an instance call while no
-    // mark is in view; with one in view, the switch waits until it is fought.
+    // The timeout skips a mark. It can never authorize a pull.
     private async Task<ZoneMarkSighting?> WaitForPulledMark(FlagPost flag, uint territoryId, string label, string zoneName)
     {
         var configuration = Plugin.Instance.Configuration;
-        var waitForPull = configuration.WaitForPull;
         var budgetMs = Math.Max(0, configuration.PullWaitSeconds) * (long)TimeUnits.MillisecondsPerSecond;
         var waitStartedAtMs = Environment.TickCount64;
         var deadline = waitStartedAtMs + budgetMs;
-        var flagPosition = new Vector3(flag.WorldX, 0f, flag.WorldZ);
         var waitingStatus = $"Waiting for the mark at the flag in {zoneName}";
         var pullStatus = waitingStatus;
         var sightedNameId = 0u;
@@ -1219,18 +1229,15 @@ internal sealed partial class AutoRide : AutoCommon
                 return null;
             }
 
-            var sighted = TrySightZoneMark(territoryId, flagPosition, out var mark);
-            if (!sighted && Svc.Condition[ConditionFlag.InCombat])
+            if (!StillOurs(flag) || Svc.ClientState.TerritoryType != flag.TerritoryId) return null;
+            var verdict = Inspect(flag, out var mark);
+            if (verdict != RideStop.FollowA)
             {
-                // Train damage can put us in combat before the client loads the mark.
-                await FightOffAttackers(label, () => hasPending || conductorEnded || InstanceInterruptNeeded()
-                    || Environment.TickCount64 >= deadline || (hasHeldFlag && Environment.TickCount64 - waitStartedAtMs >= HeldFlagMarkAbsentMs)
-                    || TrySightZoneMark(territoryId, flagPosition, out _));
-                if (hasPending || conductorEnded || CancelToken.IsCancellationRequested || IsMarkKnockedOut()) continue;
-                sighted = TrySightZoneMark(territoryId, flagPosition, out mark);
+                if (verdict == RideStop.CrystalOnly) await CheckAtCrystal(flag, verdict, label);
+                return null;
             }
 
-            if (sighted)
+            if (mark.Rank == HuntMarkRank.A)
             {
                 if (mark.NameId != sightedNameId)
                 {
@@ -1238,7 +1245,7 @@ internal sealed partial class AutoRide : AutoCommon
                     pullStatus = NoteSightedMark(mark, territoryId, label);
                 }
 
-                if (mark.Pulled || !waitForPull)
+                if (TrainTargetAllowed(mark.Sighting, mark.NameId, territoryId))
                 {
                     return mark;
                 }
@@ -1304,7 +1311,7 @@ internal sealed partial class AutoRide : AutoCommon
         var position = mark.Sighting.Position;
         progress.SetMark(TrainMark.Flagged(mark.NameId, territoryId, position.X, position.Z));
         Diag($"{label}: {name} (rank {mark.Rank}) in view {mark.Sighting.DistanceToHitbox:F0}m away, {PullText(mark)}");
-        return $"Waiting for the pull on {name}";
+        return $"Waiting for {name} to reach 95% HP";
     }
 
     // The mark's health is sampled for the windows while the hunt engine fights it.
@@ -1359,8 +1366,7 @@ internal sealed partial class AutoRide : AutoCommon
 
         expansion = known;
         var expected = TrainCompletion.Target(session.ExpectedMarkCount ?? 0, session.CombinedTrain, known, session.ExtraZoneInstances);
-        // An S rank called on the train is credited too, but only the A ranks count toward the expansion's total, or
-        // the ride would end one A rank early.
+        // An S detour cannot contribute to either mark count.
         return expected > 0 && session.RankACredited >= expected;
     }
 
@@ -1386,8 +1392,8 @@ internal sealed partial class AutoRide : AutoCommon
     }
 
     private void ShowWaiting()
-        => Status = conductor.IsSet
-            ? $"Waiting for a flag from {Conductor.Describe(conductor)}"
+        => Status = atDetour ? holdStatus
+            : conductor.IsSet ? $"Waiting for a flag from {Conductor.Describe(conductor)}"
             : $"Listening for conductor calls and A-rank flags in {StartZoneName()}";
 
     // Repair and food run only in a lull: the ride waits for a flag, and none has come or been taken for the quiet

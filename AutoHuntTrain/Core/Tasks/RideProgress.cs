@@ -5,7 +5,7 @@ namespace AutoHuntTrain.Core.Tasks;
 
 internal enum RidePhase : byte { None, Journey, CatchingUp, WaitingForFlag, Travelling, AtFlag, WaitingForMark, Engaging }
 
-// Where the ride's conductor came from: set by the player, named in the announcement, or picked from the first flag.
+// Where the ride's conductor came from: set by the player, named in the announcement, or corroborated by calls and distinct spawn flags.
 internal enum ConductorSource : byte { None, Manual, Announced, Picked }
 
 // What the windows show of a ride while it runs: its phase, who it follows, the flag being followed, how many flags it

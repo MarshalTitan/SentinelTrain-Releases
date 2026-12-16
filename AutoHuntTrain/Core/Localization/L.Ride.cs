@@ -47,13 +47,13 @@ internal static partial class L
 
         public static readonly LocString EngagementGroup = new("ride.settings.engagement", "Engagement");
         public static readonly LocString WaitForPull = new("ride.settings.waitForPull", "Wait for the pull");
-        public static readonly LocString WaitForPullHelp = new("ride.settings.waitForPullHelp", "Hold at the flag until someone else has pulled the mark, then join the fight. Off attacks the mark as soon as it is in sight, which makes you the one who pulls it.");
+        public static readonly LocString WaitForPullHelp = new("ride.settings.waitForPullHelp", "Wait for the local A rank to reach 95% HP or below.");
         public static readonly LocString PullWait = new("ride.settings.pullWait", "Pull wait");
         public static readonly LocString PullWaitHelp = new("ride.settings.pullWaitHelp", "How long to wait at a flag for the mark to show up and be pulled. When the time runs out, the ride gives the mark up and waits for the next flag.");
         public static readonly LocString EndWhenAllCredited = new("ride.settings.endWhenAllCredited", "End when every mark is credited");
         public static readonly LocString EndWhenAllCreditedHelp = new("ride.settings.endWhenAllCreditedHelp", "End the ride on its own once as many marks are credited as the expansion has A ranks: 17 in A Realm Reborn, 12 in every later expansion. A zone the train runs in more than one instance counts once for each instance.");
         public static readonly LocString TagWithRanged = new("ride.settings.tagWithRanged", "Tag marks with ranged attacks");
-        public static readonly LocString TagWithRangedHelp = new("ride.settings.tagWithRangedHelp", "Attack marks with one weak attack instead of the full rotation, so a mark that melts in seconds lives long enough for the whole train to land a hit. One landed hit is all the credit asks. Tanks and melee jobs use their ranged attack from about 20 yalms; ranged jobs, casters and healers use their basic single-target attack. BossMod still dodges, and anything else that attacks you is fought with the full rotation. When the attack cannot go off for 15 seconds with the mark in range, that mark is fought with the full rotation too. Jobs without such an attack, such as Monk, and characters that have not learned it yet fight marks as usual.");
+        public static readonly LocString TagWithRangedHelp = new("ride.settings.riderTagHelp", "Use ranged actions for tags and BossMod for dodging. On train rides, Warrior and Marauder always open with a single Tomahawk. The full rotation after an initial tag is optional.");
 
         public static readonly LocString JobSwap = new("ride.settings.jobSwap", "Change to a battle job");
         public static readonly LocString JobSwapHelp = new("ride.settings.jobSwapHelp", "When a ride or an S rank hunt starts on a crafter or gatherer, equip the battle gear set below first, since a crafter or gatherer cannot fight marks. A character already on a battle job keeps it.");
@@ -69,7 +69,7 @@ internal static partial class L
         public static readonly LocString ChatGearsetFailed = new("ride.chat.gearsetFailed", "Could not change from {0} to gear set {1}. The ride goes on as {0}; the log has the details.");
         public static readonly LocString ChatGearsetOff = new("ride.chat.gearsetOff", "The ride starts on {0}, which cannot fight marks. Turn on Change to a battle job in the Ride settings to equip a battle gear set first.");
         public static readonly LocString ChatOtherExpansionHeld = new("ride.chat.otherExpansionHeld", "The conductor flagged {0}, outside this {1} train. The ride finishes the mark it is on first, then follows that flag.");
-        public static readonly LocString ChatNoStart = new("ride.chat.noStart", "The train post names no aetheryte or zone the plugin can read, so the ride waits here for the first flag. Take the character to the train's zone and the ride follows the first flag posted there.");
+        public static readonly LocString ChatNoStart = new("ride.chat.waitForCalls", "No starting zone was provided. Travel to the train’s zone to listen for verified conductor flags.");
 
         public static readonly LocString WaitingForTeleport = new("ride.status.waitingForTeleport", "Waiting for a teleport to {0}");
         public static readonly LocString TravelGroup = new("ride.settings.travel", "Travel");
@@ -87,6 +87,6 @@ internal static partial class L
         public static readonly LocString LandEarlyDistanceHelp = new("ride.settings.landEarlyDistanceHelp", "How far from the flag the ride comes down. The walk covers the rest, to about 15 yalms from the flag.");
         public static readonly LocString YalmsFormat = new("ride.settings.yalmsFormat", "%d y");
         public static readonly LocString AcceptTeleports = new("ride.settings.acceptTeleports", "Accept party teleports");
-        public static readonly LocString AcceptTeleportsHelp = new("ride.settings.acceptTeleportsHelp", "During a ride, accept a party member's teleport offer when it leads into the zone of the flag being followed, or into a hunt zone while no flag is known. An offer that comes during a fight or while the ride waits at its flag is accepted once that is over, if that is within a minute. The ride then travels on from where the party landed. While the ride makes its own way to a flag, no offer is taken, so with \"Teleport myself\" few are; choose \"Wait for a teleport\" to ride on the party's teleports. Offers from outside the party, to anywhere else, on the way to the train or outside a ride are left for you to answer.");
+        public static readonly LocString AcceptTeleportsHelp = new("ride.settings.verifiedTeleportHelp", "Only accept a party teleport to the zone of a verified A-rank flag or its gateway. Offers wait for a matching flag. Choose Wait for a teleport to use party offers.");
     }
 }

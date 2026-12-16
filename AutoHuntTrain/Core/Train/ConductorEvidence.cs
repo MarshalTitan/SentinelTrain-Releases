@@ -8,7 +8,7 @@ namespace AutoHuntTrain.Core.Train;
 // One instance per ride. Coordinates are world X/Z in yalms; a map link has no height.
 internal sealed class ConductorEvidence
 {
-    internal const float SpawnTolerance = 65f;
+    internal const float SpawnTolerance = RideSafety.Radius;
     private static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan InstructionWindow = TimeSpan.FromMinutes(2);
     private readonly Dictionary<(string, uint), Candidate> candidates = new();
@@ -54,18 +54,16 @@ internal sealed class ConductorEvidence
 
     internal string? Observe(string name, uint home, Stop stop, float? distance, bool namesMark, string text)
     {
-        if (IsChatter(text)) return null;
-        Hear(name, home, stop.At, text);
-        if (IsStaging(text) || distance > SpawnTolerance) return null;
+        // An instruction embedded in the flag itself is still only one post.
+        if (home == 0 || string.IsNullOrWhiteSpace(name) || IsChatter(text) || IsStaging(text)
+            || distance is not (>= 0 and <= SpawnTolerance) || stop.Spawn < 0) return null;
 
         var c = Get(name, home, stop.At);
         if (c.Last is { } newer && newer.At > stop.At) return null;
         var directed = c.Instruction != default && stop.At - c.Instruction <= InstructionWindow
             && c.Instruction - stop.At <= TimeSpan.FromSeconds(25);
-        if (distance is null)
-            return namesMark && directed ? "zone A rank named with a train instruction (spawn coverage unavailable)" : null;
-        if (directed || namesMark)
-            return directed ? "train instruction and a plausible A-rank flag" : "zone A rank named at a plausible spawn";
+        if (directed)
+            return namesMark ? "separate train instruction and named A-rank stop" : "separate train instruction and verified spawn";
         if (c.Last is { } prior && stop.At > prior.At && stop.At - prior.At <= Lifetime && Distinct(prior, stop))
             return "two distinct plausible A-rank stops";
         if (c.Last is not { } last || Distinct(last, stop) || stop.At - last.At > Lifetime)
@@ -76,9 +74,9 @@ internal sealed class ConductorEvidence
 
     private static bool Distinct(Stop a, Stop b)
     {
-        if (a.Zone != b.Zone || (a.Instance > 0 && b.Instance > 0 && a.Instance != b.Instance)) return true;
+        if (a.Zone != b.Zone) return true;
         var dx = a.X - b.X;
         var dz = a.Z - b.Z;
-        return a.Spawn != b.Spawn && dx * dx + dz * dz > SpawnTolerance * SpawnTolerance;
+        return a.Spawn != b.Spawn && dx * dx + dz * dz > 4 * SpawnTolerance * SpawnTolerance;
     }
 }

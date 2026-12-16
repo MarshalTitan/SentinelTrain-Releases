@@ -84,11 +84,14 @@ internal static unsafe class MarkFinder
             }
 
             var distanceSquared = GroundDistance.SquaredBetween(flag, npc.Position);
-            if (distanceSquared >= bestDistanceSquared)
+            if (!float.IsFinite(distanceSquared) || distanceSquared > radiusMeters * radiusMeters) continue;
+            // An S in the stop area vetoes an approach even when an A stands slightly closer.
+            if (rank == HuntMarkRank.S)
             {
-                continue;
+                sighting = new ZoneMarkSighting(npc.NameId, rank, IsPulled(npc), Describe(npc, objectIndex, DistanceToHitbox(from, npc)));
+                return true;
             }
-
+            if (found && distanceSquared >= bestDistanceSquared) continue;
             bestDistanceSquared = distanceSquared;
             sighting = new ZoneMarkSighting(npc.NameId, rank, IsPulled(npc), Describe(npc, objectIndex, DistanceToHitbox(from, npc)));
             found = true;

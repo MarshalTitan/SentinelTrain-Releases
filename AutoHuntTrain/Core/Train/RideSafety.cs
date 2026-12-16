@@ -1,0 +1,205 @@
+using AutoHuntTrain.Core.Marks;
+using System.Text.RegularExpressions;
+
+namespace AutoHuntTrain.Core.Train;
+
+internal enum RideStop { Reject, AwaitEvidence, CrystalOnly, FollowA }
+
+[Flags]
+internal enum RankSignal { None = 0, A = 1, S = 2, Dead = 4 }
+
+internal readonly record struct RideSite(uint World, uint Zone, uint Map, int Instance, float X, float Z)
+{
+    internal bool Valid => World != 0 && Zone != 0 && Map != 0 && Instance is >= 0 and <= 9
+        && float.IsFinite(X) && float.IsFinite(Z);
+
+    internal float? Distance(HuntMarkRank rank, out int spawn)
+        => SpawnDistance.Nearest(Zone, 1 << (int)rank, X, Z, out spawn);
+}
+
+internal static class RideSafety
+{
+    internal const float Radius = 8f;
+    internal const int ReviewSeconds = 3;
+    // Preserve an explicitly longer late-join window. A short or disabled replay window
+    // must not drop a freshly posted live flag during review or a fight.
+    internal static bool CanDepart(DateTime posted, DateTime now, int lateJoinSeconds)
+        => now >= posted && (now - posted).TotalSeconds <= Math.Clamp(lateJoinSeconds, 120, 600);
+
+    internal static bool SameSpeaker(string name, uint home, string sender, uint senderHome)
+        => home != 0 && home == senderHome && !string.IsNullOrWhiteSpace(name)
+            && string.Equals(name, sender, StringComparison.OrdinalIgnoreCase);
+
+    internal static RideStop Classify(RideSite site, RankSignal call, RankSignal reports, bool strict)
+    {
+        if (!site.Valid || (reports & RankSignal.Dead) != 0) return RideStop.Reject;
+        var a = site.Distance(HuntMarkRank.A, out _) is <= Radius;
+        var s = site.Distance(HuntMarkRank.S, out _) is <= Radius;
+        if (!a && !s) return RideStop.Reject;
+        var signal = call | reports;
+        // An S warning always vetoes movement, even if the post also claims an A.
+        if ((signal & RankSignal.S) != 0) return s ? RideStop.CrystalOnly : RideStop.Reject;
+        if ((signal & RankSignal.A) != 0) return a ? RideStop.FollowA : RideStop.Reject;
+        if (!a) return RideStop.CrystalOnly;
+        return s && strict ? RideStop.AwaitEvidence : RideStop.FollowA;
+    }
+
+    internal static bool MayEngage(HuntMarkRank rank, uint hp, uint maxHp)
+        => rank == HuntMarkRank.A && maxHp > 0 && hp > 0 && hp * 100UL <= maxHp * 95UL;
+}
+
+// Chat provides the receipt time only. A report can corroborate or veto a conductor's stop,
+// never establish a conductor, schedule a trip, supply an attack target or award credit.
+internal sealed class RideReports
+{
+    private readonly List<(RideSite Site, RankSignal Signal, DateTime Received)> entries = [];
+    private static readonly TimeSpan Lifetime = TimeSpan.FromSeconds(90);
+
+    internal void Add(RideSite site, HuntMarkRank rank, bool dead, DateTime now)
+    {
+        if (!site.Valid || rank is not (HuntMarkRank.A or HuntMarkRank.S)) return;
+        if (entries.Count >= 256) entries.RemoveAt(0);
+        entries.Add((site, dead ? RankSignal.Dead : rank == HuntMarkRank.A ? RankSignal.A : RankSignal.S, now));
+    }
+
+    internal RankSignal Near(RideSite flag, DateTime now)
+    {
+        var result = RankSignal.None;
+        foreach (var (site, signal, received) in entries)
+        {
+            if (site.World != flag.World || site.Zone != flag.Zone || site.Map != flag.Map
+                || site.Instance != flag.Instance || received > now || now - received > Lifetime) continue;
+            var dx = site.X - flag.X;
+            var dz = site.Z - flag.Z;
+            if (dx * dx + dz * dz <= RideSafety.Radius * RideSafety.Radius) result |= signal;
+        }
+        return result;
+    }
+}
+
+internal readonly record struct RideSpeaker(string Name, uint Home, uint World);
+
+// The same review follows a flag through the recent ring, instance changes, pending and held legs.
+internal sealed class LinkReview
+{
+    internal bool Withdrawn;
+    internal RankSignal Signal;
+    internal bool CrystalOnly { get; private set; }
+    internal uint NamedA;
+
+    internal RideStop Decide(RideSite site, RankSignal reports, bool strict)
+    {
+        if (Withdrawn) return RideStop.Reject;
+        var result = RideSafety.Classify(site, Signal, reports, strict);
+        if (result == RideStop.CrystalOnly) CrystalOnly = true;
+        // Keep an S detour pinned through report expiry and changes of instance.
+        return CrystalOnly && result != RideStop.Reject ? RideStop.CrystalOnly : result;
+    }
+}
+
+internal sealed class RideCalls
+{
+    private static readonly Regex Next = Pattern(@"\b(?:ignore|skip|disregard|do not follow|don['’]?t follow)\s+(?:the\s+)?next\b");
+    private static readonly Regex Withdraw = Pattern(@"\b(?:ignore|disregard|bait(?:ing|ed)?|trick(?:ing|ed)?|troll(?:ing)?|fake|decoy|mislink(?:ed)?|misflag(?:ged)?|wrong (?:one|spot|map|link|flag|coords?|coordinates)|scratch that|do not follow|don['’]?t follow)\b");
+    private static readonly Regex SCall = Pattern(@"\b(?:s[ -]?ranks?|rank[ -]?s|s (?:detour|up|spawn)|detour|ss[ -]?rank)\b|(?:^|\s)s(?:$|\s|:)");
+    private static readonly Regex ACall = Pattern(@"\b(?:a[ -]?ranks?|rank[ -]?a)\b|^a$");
+    private static Regex Pattern(string pattern) => new(pattern, RegexOptions.CultureInvariant | RegexOptions.IgnoreCase | RegexOptions.NonBacktracking);
+    private static readonly TimeSpan NextWindow = TimeSpan.FromSeconds(20);
+    private static readonly TimeSpan FollowUp = TimeSpan.FromSeconds(12);
+    private readonly Dictionary<RideSpeaker, Context> speakers = [];
+
+    private sealed class Context
+    {
+        public DateTime Seen;
+        public DateTime IgnoreUntil;
+        public DateTime HintUntil;
+        public RideSite? LastSite;
+        public DateTime LastLink;
+        public LinkReview? LastReview;
+        public RankSignal Hint;
+        public uint NamedA;
+        public readonly List<(LinkReview Review, DateTime At)> Recent = [];
+    }
+
+    private Context For(RideSpeaker speaker, DateTime now)
+    {
+        if (!speakers.TryGetValue(speaker, out var state))
+        {
+            if (speakers.Count >= 64) speakers.Remove(speakers.MinBy(x => x.Value.Seen).Key);
+            speakers[speaker] = state = new Context();
+        }
+        state.Seen = now;
+        state.Recent.RemoveAll(x => now - x.At > FollowUp);
+        return state;
+    }
+
+    internal static RankSignal Rank(string text)
+        => SCall.IsMatch(text.Trim()) ? RankSignal.S : ACall.IsMatch(text.Trim()) ? RankSignal.A : RankSignal.None;
+
+    // A direction in a separate message can precede the link or retract the last Shout/Yell copies.
+    // A stranger cannot retract, authorize or consume another player's next link.
+    internal bool Speak(RideSpeaker speaker, DateTime now, string text, RankSignal named = RankSignal.None, uint nameId = 0)
+    {
+        var next = Next.IsMatch(text);
+        var withdraw = Withdraw.IsMatch(text);
+        var hint = Rank(text) | named;
+        if (!withdraw && hint == RankSignal.None) return false;
+        var state = For(speaker, now);
+        if (next)
+        {
+            state.IgnoreUntil = now + NextWindow;
+            return true;
+        }
+        if (state.Recent.Count > 0 && (withdraw || (hint & RankSignal.S) != 0
+            || now - state.Recent[^1].At <= TimeSpan.FromSeconds(RideSafety.ReviewSeconds)))
+        {
+            var latest = state.Recent[^1].At;
+            foreach (var (review, at) in state.Recent)
+            {
+                if (latest - at > TimeSpan.FromSeconds(RideSafety.ReviewSeconds)) continue;
+                review.Withdrawn |= withdraw;
+                review.Signal |= hint;
+                if (nameId != 0) review.NamedA = nameId;
+            }
+        }
+        else if (withdraw)
+            state.IgnoreUntil = now + NextWindow;
+        else
+        {
+            state.Hint = hint;
+            state.NamedA = nameId;
+            state.HintUntil = now + NextWindow;
+        }
+        return withdraw;
+    }
+
+    internal LinkReview Link(RideSpeaker speaker, DateTime now, string text, RideSite? site = null)
+    {
+        var state = For(speaker, now);
+        var review = new LinkReview
+        {
+            Withdrawn = now <= state.IgnoreUntil || Withdraw.IsMatch(text),
+            Signal = Rank(text) | (now <= state.HintUntil ? state.Hint : RankSignal.None),
+            NamedA = now <= state.HintUntil ? state.NamedA : 0
+        };
+        // Shout and Yell can carry the same flag. A second channel must not revive a withdrawn stop.
+        if (site is { } next && state.LastSite is { } last && state.LastReview is { } prior
+            && now - state.LastLink <= TimeSpan.FromSeconds(RideSafety.ReviewSeconds)
+            && next.Zone == last.Zone && next.Map == last.Map
+            && MathF.Abs(next.X - last.X) <= RideSafety.Radius && MathF.Abs(next.Z - last.Z) <= RideSafety.Radius)
+        {
+            prior.Withdrawn |= review.Withdrawn;
+            prior.Signal |= review.Signal;
+            if (review.NamedA != 0) prior.NamedA = review.NamedA;
+            review = prior;
+        }
+        state.LastSite = site;
+        state.LastLink = now;
+        state.LastReview = review;
+        state.IgnoreUntil = Next.IsMatch(text) ? now + NextWindow : default;
+        state.HintUntil = default;
+        if (state.Recent.Count >= 32) state.Recent.RemoveAt(0);
+        state.Recent.Add((review, now));
+        return review;
+    }
+}

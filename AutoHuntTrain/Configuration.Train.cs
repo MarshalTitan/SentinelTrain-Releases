@@ -23,7 +23,9 @@ public sealed partial class Configuration
 
     public bool EndOnConductorPhrase { get; set; } = true;
 
+    // Retained for old configurations. Train combat always requires the 95% health check.
     public bool WaitForPull { get; set; } = true;
+    public bool ConfirmSharedSpawns { get; set; } = true;
 
     public int PullWaitSeconds { get; set; } = 180;
 

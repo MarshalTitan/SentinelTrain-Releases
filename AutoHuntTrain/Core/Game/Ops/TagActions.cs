@@ -100,6 +100,8 @@ internal static unsafe class TagActions
     private const uint DosisII = 24306;
     private const uint DosisIII = 24312;
 
+    internal static bool UsesTomahawk(uint jobId) => jobId is Warrior or Marauder;
+
     public static bool HasLadder(uint jobId) => !LadderFor(jobId).IsEmpty;
 
     // The highest rung the character has: its level reached and, for an action a quest teaches, that quest done.

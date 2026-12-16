@@ -155,8 +155,7 @@ internal sealed partial class AutoRide
         return reached;
     }
 
-    // A flag from the conductor already known, or the first flag anyone posts once the character is in the zone, ends
-    // the wait; OnPosted sets it pending either way.
+    // Only a reviewed flag from the pinned or corroborated conductor ends catch-up.
     private async Task<bool> ListenForTrain(Announcement plan, uint territoryId, int step, int stops)
     {
         var zoneName = TerritoryNames.Of(territoryId);
@@ -173,6 +172,11 @@ internal sealed partial class AutoRide
             {
                 if (hasPending)
                 {
+                    if (!StillOurs(pending) || Inspect(pending) == RideStop.Reject)
+                    {
+                        hasPending = false;
+                        continue;
+                    }
                     return true;
                 }
 

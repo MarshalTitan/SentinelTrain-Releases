@@ -19,27 +19,30 @@ public abstract partial class AutoCommon
     private static Core.Train.TagTarget TagTarget(ulong markId)
         => new(Svc.PlayerState.CurrentWorld.RowId, Svc.ClientState.TerritoryType, markId);
 
-    private string MarkPresetName => markTag.IsValid ? HuntCombatPreset.TagName : HuntCombatPreset.Name;
+    private bool trainTomahawk;
+    private string MarkPresetName => this is AutoRide
+        ? (markTag.IsValid ? HuntCombatPreset.Dodge : HuntCombatPreset.Rider)
+        : (markTag.IsValid ? HuntCombatPreset.TagName : HuntCombatPreset.Name);
 
     // Settled before the approach, since a tag is fought from its attack's reach and not from melee.
     private void ResolveMarkTag(string scope)
     {
         markTag = default;
-        if (!Plugin.Instance.Configuration.TagWithRangedAttacks || Svc.Objects.LocalPlayer is not { } player)
-        {
-            return;
-        }
-
+        trainTomahawk = false;
+        if (Svc.Objects.LocalPlayer is not { } player) return;
         var jobId = player.ClassJob.RowId;
+        trainTomahawk = this is AutoRide && TagActions.UsesTomahawk(jobId);
+        if (!trainTomahawk && !Plugin.Instance.Configuration.TagWithRangedAttacks) return;
         var tag = TagActions.Resolve(jobId, player.Level);
         if (!tag.IsValid)
         {
-            LogTagUnavailable(jobId, player.Level);
+            if (trainTomahawk) Warn("Ride: Tomahawk unavailable. Skipping the mark.");
+            else LogTagUnavailable(jobId, player.Level);
             return;
         }
 
         markTag = tag;
-        Diag($"{scope}: tagging with {tag.Name} (action {tag.ActionId}) from up to {tag.ReachMeters:F0}m on the '{HuntCombatPreset.TagName}' preset");
+        Diag($"{scope}: tagging with {tag.Name} (action {tag.ActionId}) from up to {tag.ReachMeters:F0}m on the '{MarkPresetName}' preset");
     }
 
     private void LogTagUnavailable(uint jobId, byte level)
@@ -61,9 +64,10 @@ public abstract partial class AutoCommon
     {
         // This limits accepted action dispatches. It does not assert server hit or
         // contribution credit; the normal kill ledger remains authoritative.
-        var limited = Plugin.Instance.Configuration.TagOnlyOnce || Plugin.Instance.Configuration.RotateAfterInitialTag;
+        var limited = trainTomahawk || Plugin.Instance.Configuration.TagOnlyOnce || Plugin.Instance.Configuration.RotateAfterInitialTag;
         var target = TagTarget(markId);
         if (limited && (tagging.Casts > 0 || TagSession?.Tags.CanSend(target) != true)) return true;
+        if (this is AutoRide && (!inReach || Svc.Targets.Target?.GameObjectId != markId)) return true;
         if (TagActions.TryUse(markTag.ActionId, markId, out var status))
         {
             if (tagging.Casts == 0)

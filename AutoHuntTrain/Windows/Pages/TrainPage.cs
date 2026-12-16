@@ -70,8 +70,11 @@ internal sealed class TrainPage
         DrawReports(plugin);
     }
 
-    private static void DrawReports(Plugin plugin)
+    private readonly SpawnReference spawns = new();
+
+    private void DrawReports(Plugin plugin)
     {
+        spawns.Draw();
         if (!ImGui.CollapsingHeader("Sonar A-rank death reports")) return;
         var recent = plugin.ARanks.Log.Recent(DateTimeOffset.UtcNow);
         ImGui.TextWrapped("Receive times are UTC. Sonar chat does not supply the kill time or identify a train.");

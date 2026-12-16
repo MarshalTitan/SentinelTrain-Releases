@@ -48,6 +48,7 @@ internal sealed unsafe class TeleportOfferWatcher : IDisposable
         Accept,
         HoldAtFlag,
         HoldOwnTeleport,
+        HoldForFlag,
         HoldBusy,
         LeaveClosed,
         LeaveJourney,
@@ -74,7 +75,7 @@ internal sealed unsafe class TeleportOfferWatcher : IDisposable
         return plugin.Configuration.AcceptPartyTeleports && plugin.Controller.OpenToTeleportOffers;
     }
 
-    private static bool IsHold(OfferCall call) => call is OfferCall.HoldAtFlag or OfferCall.HoldOwnTeleport or OfferCall.HoldBusy;
+    private static bool IsHold(OfferCall call) => call is OfferCall.HoldAtFlag or OfferCall.HoldOwnTeleport or OfferCall.HoldBusy or OfferCall.HoldForFlag;
 
     // Why a run under way takes no offer at all, in the order Armed reads it.
     private static string ClosedReason()
@@ -300,9 +301,10 @@ internal sealed unsafe class TeleportOfferWatcher : IDisposable
                 return OfferCall.LeaveAlreadyThere;
             }
         }
-        else if (!destinationIsHuntZone)
+        else
         {
-            return OfferCall.LeaveNotHuntZone;
+            // A party invitation to a hunt map is not a verified destination.
+            return destinationIsHuntZone ? OfferCall.HoldForFlag : OfferCall.LeaveNotHuntZone;
         }
 
         if (phase is RidePhase.AtFlag or RidePhase.WaitingForMark or RidePhase.Engaging)
@@ -359,6 +361,7 @@ internal sealed unsafe class TeleportOfferWatcher : IDisposable
 
     private static string Describe(OfferCall call) => call switch
     {
+        OfferCall.HoldForFlag => "waiting for a verified A-rank flag",
         OfferCall.HoldAtFlag => "the ride is at its flag, waiting for the mark or fighting it",
         OfferCall.HoldOwnTeleport => Plugin.Instance.Configuration.FlagTeleportMode == FlagTeleportMode.TeleportMyself
             ? "the ride is making its own way toward the flag, since \"Reaching a flag's zone\" is \"Teleport myself\"; \"Wait for a teleport\" lets the ride take party teleports"

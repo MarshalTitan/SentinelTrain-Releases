@@ -5,6 +5,17 @@ Sentinel Train is an independent Dalamud API 15 hunt-train plugin maintained by 
 Based on Auto Hunt Train by XeldarAlz  
 https://gitlab.com/grindless/ffxiv-autohunttrain
 
+## Rider safeguards in 0.1.0.7
+
+**Train → A and S rank spawn locations** lists the bundled Hunt Helper points for 47 zones. The list shows possible spawn sites. A listed coordinate does not establish that a particular enemy is alive. The rider compares the original map payload in world X/Z against the nearest point for each rank using an eight-yalm radius.
+
+- A manual or announced conductor must match both name and home world. An announcement without a home world assumes the train world. For a visitor, set the correct `First Last@World` manually. An unnamed train needs a separate instruction plus a valid stop or two distinct plausible stops from the same player. Repeats, changes to the instance number alone and a name in the first link are insufficient.
+- Flags wait three seconds for corrections. English warnings from the same speaker such as “wrong link” and “ignore the next link” can withdraw a post or skip the next one. These checks cannot verify someone's intent. Unmatched party teleports require manual review. Queued stops expire after two minutes unless you set a longer late-join window.
+- S detours use a direct attuned aetheryte only. The ride listens for the conductor's next link there. A shared point with no A evidence also waits at the crystal by default. A confirmed A call, a local A sighting or a matching Sonar report can resolve the stop. After 45 seconds without confirmation the rider waits for a new link. **Settings → Ride → Confirm A ranks at shared spawns** controls how unlabelled flags are handled. Turning it off allows approaches to unverified shared sites.
+- For optional corroboration, enable A and S hunt reports and death messages in Sonar with in-game chat output set to Echo. Only matching world, territory, map, instance and nearby coordinates received within 90 seconds are used. Sonar does not give the original observation time in chat. Death reports veto a stop. The external feed cannot start a ride or grant credit.
+- Train combat requires the local A to be alive and at or below 95% HP. The pull timer gives up, even with the old wait setting off. Warrior and Marauder request one Tomahawk per target and use BossMod for dodging. Enable the rotation-after-tag option for a full rotation afterward. Other jobs keep their selected combat mode. Only run one controller. Independent plugins can still move or attack on their own.
+- **Settings → Ride → When the ride ends → Return to Ul'dah and wait** remains optional. Another eligible auto-join takes priority. Manual Stop does not trigger standby.
+
 ## Changes in 0.1.0.3
 
 Click **Ride** on a listed train to travel to its world and catch up. Ride and movement tasks now resume on the game thread after waiting for a frame. For a train already marked in progress, a known departure time guides the route estimate. If the post omitted the departure time, the rider starts listening from the first zone on the known route and checks subsequent zones while the listing is current.

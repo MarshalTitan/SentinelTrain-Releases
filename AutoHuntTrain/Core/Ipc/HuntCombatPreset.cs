@@ -22,6 +22,10 @@ internal static class HuntCombatPreset
 
     public const string TagName = "Sentinel Train (Tag)";
 
+    // Rider presets must never acquire a replacement target when the pinned actor drops out.
+    public const string Rider = "Sentinel Train (Rider)";
+    public const string Dodge = "Sentinel Train (Rider Dodge)";
+
     public const int Revision = 3;
 
     public const string MovementModule = "BossMod.Autorotation.MiscAI.NormalMovement";
@@ -32,7 +36,7 @@ internal static class HuntCombatPreset
     private const string RedMageModule = RotationModulePrefix + "RDM";
 
     // Every bundled preset a mark can be fought with, the full one first.
-    public static readonly string[] Names = [Name, TagName];
+    public static readonly string[] Names = [Name, TagName, Rider, Dodge];
 
     private static readonly string[] rotationJobs =
     [
@@ -57,10 +61,16 @@ internal static class HuntCombatPreset
     private static string? serialized;
     private static string? tagSerialized;
 
-    public static string GetSerialized(string name)
-        => name == TagName
-            ? tagSerialized ??= Serialize(TagName, withRotations: false)
-            : serialized ??= Serialize(Name, withRotations: true);
+    private static string? riderSerialized;
+    private static string? dodgeSerialized;
+
+    public static string GetSerialized(string name) => name switch
+    {
+        Rider => riderSerialized ??= Serialize(Rider, withRotations: true),
+        Dodge => dodgeSerialized ??= Serialize(Dodge, withRotations: false),
+        TagName => tagSerialized ??= Serialize(TagName, withRotations: false),
+        _ => serialized ??= Serialize(Name, withRotations: true),
+    };
 
     private static string Serialize(string name, bool withRotations)
     {
@@ -70,7 +80,7 @@ internal static class HuntCombatPreset
             writer.WriteStartObject();
             writer.WriteString("Name", name);
             writer.WriteStartObject("Modules");
-            WriteModule(writer, AutoTargetModule, autoTargetTracks);
+            if (name != Rider && name != Dodge) WriteModule(writer, AutoTargetModule, autoTargetTracks);
             WriteModule(writer, MovementModule, movementTracks);
             if (withRotations)
             {

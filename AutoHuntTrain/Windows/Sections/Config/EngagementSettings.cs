@@ -24,10 +24,13 @@ internal static class EngagementSettings
     {
         if (Gw.BeginSection(Loc.T(L.Ride.EngagementGroup)))
         {
-            var waitForPull = configuration.WaitForPull;
-            if (SettingsControls.ToggleRow(Loc.T(L.Ride.WaitForPull), Loc.T(L.Ride.WaitForPullHelp), "##aht_engage_waitpull", ref waitForPull))
+            SettingsControls.Note("Train rides wait for a local A rank at 95% HP or below. Warriors open with Tomahawk. S detours stop at the aetheryte.");
+            var confirm = configuration.ConfirmSharedSpawns;
+            if (SettingsControls.ToggleRow("Confirm A ranks at shared spawns",
+                "Wait at the crystal for an A call, a matching Sonar Echo report or a local sighting. Off allows unlabelled conductor flags. S warnings always block the approach.",
+                "##strain_confirm_shared", ref confirm))
             {
-                configuration.WaitForPull = waitForPull;
+                configuration.ConfirmSharedSpawns = confirm;
                 configuration.SaveDebounced();
             }
 

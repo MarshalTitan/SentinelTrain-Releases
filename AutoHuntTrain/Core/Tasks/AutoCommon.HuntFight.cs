@@ -47,6 +47,9 @@ public abstract partial class AutoCommon
     private const byte MarkRoleTank = 1;
     private const byte MarkRoleMelee = 2;
 
+    // The 95% and A-only rules apply to flag rides. Standalone hunts retain their own engagement policy.
+    private protected virtual bool TrainTargetAllowed(MarkSighting sighting, uint nameId, uint territory) => true;
+
     private bool huntPresetEnsured;
     private bool huntPresetRefusalLogged;
 
@@ -139,12 +142,14 @@ public abstract partial class AutoCommon
 
     private async Task<MarkFight> FightMark(MarkHuntContext hunt, MarkSighting sighting, string scope)
     {
+        if (!TrainTargetAllowed(sighting, hunt.NameId, hunt.TerritoryId)) return MarkFight.Cancelled;
         MarkPhase = HuntPhase.Fighting;
         Diag($"{scope}: {hunt.Name} {sighting.DistanceToHitbox:F0}m away at {FormatPosition(sighting.Position)}, {sighting.CurrentHp} hp ({ConditionTag()})");
         var baselineKilled = ReadMarkProgress(hunt).Killed;
         ResolveMarkTag(scope);
         try
         {
+            if (trainTomahawk && !markTag.IsValid) return MarkFight.Cancelled;
             var approach = await CloseOnMark(hunt, sighting.GameObjectId, scope);
             if (approach != MarkFight.Reached)
             {
@@ -184,6 +189,7 @@ public abstract partial class AutoCommon
                 return MarkFight.Lost;
             }
 
+            if (!TrainTargetAllowed(live, hunt.NameId, hunt.TerritoryId)) return MarkFight.Cancelled;
             var destination = MarkFloorNear(live.Position);
             if (await RecoverIfOffMesh(hunt.TerritoryId, destination, scope))
             {
@@ -325,6 +331,7 @@ public abstract partial class AutoCommon
                 if (!TryTrackMark(markId, out var live) || MarkFinder.Resolve(live) is not Dalamud.Game.ClientState.Objects.Types.IBattleNpc tracked
                     || tracked.NameId != hunt.NameId)
                 {
+                    if (this is AutoRide) BossModIPC.Instance.ClearActive();
                     if (hunt.FightsSightedOnly && now - (missingSince ??= now) < 1500)
                     {
                         opening?.Probe(now, false);
@@ -334,6 +341,11 @@ public abstract partial class AutoCommon
                     return await SettleMarkKill(hunt, baselineKilled, scope);
                 }
                 missingSince = null;
+                if (!TrainTargetAllowed(live, hunt.NameId, hunt.TerritoryId))
+                {
+                    if (Svc.Targets.Target?.GameObjectId == markId) Svc.Targets.Target = null;
+                    return MarkFight.Cancelled;
+                }
 
                 if (Svc.Condition[ConditionFlag.Mounted])
                 {
@@ -348,6 +360,12 @@ public abstract partial class AutoCommon
                     TargetMark(live, scope);
                 }
 
+                if (this is AutoRide && Svc.Targets.Target?.GameObjectId != markId)
+                {
+                    BossModIPC.Instance.ClearActive();
+                    await NextFrame(MarkFightTickFrames);
+                    continue;
+                }
                 AssertHuntPresetActive(MarkPresetName);
                 var inReach = live.DistanceToHitbox <= reach;
                 if (opening?.Probe(now, inReach && !markTag.IsValid && Svc.Targets.Target?.GameObjectId == markId) == true)
@@ -362,7 +380,7 @@ public abstract partial class AutoCommon
                 }
                 if (markTag.IsValid && !TagMark(ref tagging, markId, inReach, now, scope))
                 {
-                    if (Plugin.Instance.Configuration.TagOnlyOnce || Plugin.Instance.Configuration.RotateAfterInitialTag)
+                    if (trainTomahawk || Plugin.Instance.Configuration.TagOnlyOnce || Plugin.Instance.Configuration.RotateAfterInitialTag)
                     {
                         Warn($"{scope}: still waiting for an accepted {markTag.Name} against {hunt.Name} (status {tagging.LastStatus}); retaining the tag preset");
                         tagging.QuietSince = now;
@@ -419,7 +437,7 @@ public abstract partial class AutoCommon
                     tagging.QuietSince = Environment.TickCount64;
                 }
 
-                await NextFrame(MarkFightTickFrames);
+                await NextFrame(this is AutoRide ? 3 : MarkFightTickFrames);
             }
         }
         finally
@@ -446,10 +464,10 @@ public abstract partial class AutoCommon
         if (!opening.NeedsRecovery(listed, rotation, queued, player.IsCasting)) return;
 
         var active = bossMod.GetActive();
-        if (rotation == false && active == HuntCombatPreset.Name)
+        if (rotation == false && active == MarkPresetName)
         {
             bossMod.ClearActive();
-            AssertHuntPresetActive(HuntCombatPreset.Name);
+            AssertHuntPresetActive(MarkPresetName);
         }
         var result = "no additional action";
         if (!tagged && !opening.Sent)
@@ -495,6 +513,16 @@ public abstract partial class AutoCommon
     {
         if (!Svc.Condition[ConditionFlag.InCombat] || IsMarkKnockedOut())
         {
+            return;
+        }
+
+        // Party combat can arrive before a mark renders. No automatic target or rotation outside
+        // a verified train fight, including teleport preparation and the end-of-ride transition.
+        if (this is AutoRide or RideLeg or AutoAfterRun)
+        {
+            BossModIPC.Instance.ClearActive();
+            await WaitUntilTimed(() => !Svc.Condition[ConditionFlag.InCombat] || IsMarkKnockedOut()
+                || yieldToMark?.Invoke() == true, MarkAggroClearMs, scope, MarkFightTickFrames);
             return;
         }
 
@@ -550,7 +578,8 @@ public abstract partial class AutoCommon
         var destination = MarkFloorNear(live.Position);
         var preset = MarkPresetName;
         Diag($"{scope}: {hunt.Name} stayed {live.DistanceToHitbox:F0}m away, out of reach; walking to within {approach:F0}m");
-        var parked = ParkHuntPresetMovement(preset);
+        if (this is AutoRide) BossModIPC.Instance.ClearActive();
+        var parked = this is not AutoRide && ParkHuntPresetMovement(preset);
         HoldCombatMovement(scope);
         try
         {
@@ -672,7 +701,8 @@ public abstract partial class AutoCommon
     {
         BossModIPC.Instance.ClearActive();
         await NextFrame(2);
-        AssertHuntPresetActive(preset);
+        // A rider has to revalidate the exact actor after any await.
+        if (this is not AutoRide) AssertHuntPresetActive(preset);
     }
 
     // Hands movement to the pathfinder without dropping the preset, so the rotation keeps attacking on the way in.

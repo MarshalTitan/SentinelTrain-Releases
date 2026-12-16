@@ -48,9 +48,9 @@ internal static partial class L
         public static readonly LocString PhaseJourney = new("feed.phase.journey", "Travelling to the train");
         public static readonly LocString ConductorNamed = new("feed.conductor.named", "Conductor: {0}");
         public static readonly LocString ConductorAnnounced = new("feed.conductor.announced", "Conductor: {0}, named in the announcement");
-        public static readonly LocString ConductorPicked = new("feed.conductor.picked", "Conductor: {0}, picked from the first flag");
-        public static readonly LocString ConductorPendingIn = new("feed.conductor.pendingIn", "The first player to post a flag in {0} becomes the conductor");
-        public static readonly LocString ConductorPending = new("feed.conductor.pending", "The first player to post a flag becomes the conductor");
+        public static readonly LocString ConductorPicked = new("feed.conductor.corroborated", "Following {0} based on verified train calls");
+        public static readonly LocString ConductorPendingIn = new("feed.conductor.checkingIn", "Checking train calls and spawn links in {0}");
+        public static readonly LocString ConductorPending = new("feed.conductor.checking", "Checking train calls and spawn links before selecting a conductor");
 
         public static readonly LocString SettingsGroup = new("feed.settings.group", "Feed");
         public static readonly LocString AutoJoinGroup = new("feed.settings.autoJoinGroup", "Auto-join");

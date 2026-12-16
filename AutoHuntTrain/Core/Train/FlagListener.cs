@@ -1,4 +1,5 @@
 using AutoHuntTrain.Core.Travel;
+using AutoHuntTrain.Core.Marks;
 using Dalamud.Game.Chat;
 using Dalamud.Game.Text;
 using Dalamud.Game.Text.SeStringHandling;
@@ -26,6 +27,8 @@ public readonly record struct FlagPost(
     bool InstanceFromLink,
     string Message)
 {
+    internal LinkReview? Review { get; init; }
+    internal RideSite Site => new(ObservedWorldId, TerritoryId, MapId, Instance, WorldX, WorldZ);
     public uint ObservedWorldId { get; init; }
 
     // Conductors post each flag twice within a moment, in Shout and in Yell for one, and again minutes later for
@@ -64,6 +67,8 @@ internal sealed class FlagListener : IDisposable
     // Hub zones with no open-world use where trains are still called and flagged.
     private static readonly uint[] hubTerritoryIds = [1024, 682, 739, 759, 635, 659, 478];
 
+    private readonly RideCalls calls = new();
+    private readonly Queue<FlagPost> reviewing = new();
     private readonly FlagPost[] posts = new FlagPost[Capacity];
     private readonly IChatGui.OnHandleableChatMessageDelegate onChatMessage;
     private int start;
@@ -83,7 +88,12 @@ internal sealed class FlagListener : IDisposable
         Svc.Chat.ChatMessage += onChatMessage;
     }
 
-    public void Dispose() => Svc.Chat.ChatMessage -= onChatMessage;
+    public void Dispose()
+    {
+        Svc.Chat.ChatMessage -= onChatMessage;
+        Svc.Framework.Update -= PublishReviewed;
+        reviewing.Clear();
+    }
 
     public int Count => count;
 
@@ -97,7 +107,7 @@ internal sealed class FlagListener : IDisposable
         for (var index = 0; index < count; index++)
         {
             var candidate = FromNewest(index);
-            if (!sender.Matches(candidate))
+            if (!sender.Matches(candidate) || candidate.ObservedWorldId != Svc.PlayerState.CurrentWorld.RowId)
             {
                 continue;
             }
@@ -146,13 +156,13 @@ internal sealed class FlagListener : IDisposable
     {
         var chatType = (XivChatType)((ushort)message.LogKind & ChatKindMask);
         var listening = Listening(chatType) && InHuntTerritory();
-        var hearingSpoken = Spoken is not null && SpokenChannel(chatType);
+        var hearingSpoken = (listening || Spoken is not null) && SpokenChannel(chatType);
         if (!listening && !hearingSpoken)
         {
             return;
         }
 
-        if (FirstMapLink(message.Message) is not { } link)
+        if (FirstMapLink(message.Message, out var multiple) is not { } link)
         {
             if (hearingSpoken)
             {
@@ -169,16 +179,69 @@ internal sealed class FlagListener : IDisposable
 
         var text = message.Message.TextValue;
         var territoryId = link.TerritoryType.RowId;
+        var now = DateTime.UtcNow;
+        var world = Svc.PlayerState.CurrentWorld.RowId;
+        if (world == 0 || worldId == 0 || string.IsNullOrWhiteSpace(name)) return;
+        var site = new RideSite(world, territoryId, link.Map.RowId, 0, link.RawX / RawCoordinateScale, link.RawY / RawCoordinateScale);
+        var review = calls.Link(new RideSpeaker(name, worldId, world), now, text, site);
+        if (multiple || review.Withdrawn || !ValidMap(territoryId, link.Map.RowId))
+        {
+            RunLog.Debug("Flag skipped: warning, multiple destinations or mismatched map.");
+            return;
+        }
+        review.Signal |= NamedRank(text, out var namedA);
+        if (namedA != 0) review.NamedA = namedA;
         var hint = InstanceHints.Parse(text);
         var instance = ResolveInstance(hint, name, worldId, territoryId, out var fromLink);
         var post = new FlagPost(
-            DateTime.UtcNow, name, worldId, chatType,
+            now, name, worldId, chatType,
             territoryId, link.Map.RowId,
             link.RawX / RawCoordinateScale, link.RawY / RawCoordinateScale,
-            link.XCoord, link.YCoord, instance, fromLink, text) { ObservedWorldId = Svc.PlayerState.CurrentWorld.RowId };
-        Push(post);
+            link.XCoord, link.YCoord, instance, fromLink, text) { ObservedWorldId = world, Review = review };
+        if (reviewing.Count == 0) Svc.Framework.Update += PublishReviewed;
+        if (reviewing.Count >= Capacity) reviewing.Dequeue();
+        reviewing.Enqueue(post);
         RunLog.Debug($"Flag heard: {name}@{worldId} in {TerritoryNames.Of(post.TerritoryId)} at ({post.MapX:F1}, {post.MapY:F1}), instance {instance} ({InstanceSourceText(hint, instance, fromLink)}), via {chatType}");
-        Posted?.Invoke(post);
+    }
+
+    // Live listeners and late joins see the same reviewed stream. No per-frame work when the queue is empty.
+    private void PublishReviewed(IFramework _)
+    {
+        var now = DateTime.UtcNow;
+        while (reviewing.TryPeek(out var post) && (now - post.PostedAtUtc).TotalSeconds >= RideSafety.ReviewSeconds)
+        {
+            reviewing.Dequeue();
+            if (post.Review is not { Withdrawn: false } || post.ObservedWorldId != Svc.PlayerState.CurrentWorld.RowId
+                || !Listening(post.ChatType)) continue;
+            Push(post);
+            Posted?.Invoke(post);
+        }
+        if (reviewing.Count == 0) Svc.Framework.Update -= PublishReviewed;
+    }
+
+    internal static bool ValidMap(uint territory, uint map)
+        => map != 0 && Svc.Data.GetExcelSheet<TerritoryType>().GetRowOrDefault(territory)?.Map.RowId == map;
+
+    private static RankSignal NamedRank(string text, out uint namedA)
+    {
+        namedA = 0;
+        var result = RankSignal.None;
+        var marks = HuntMarkRegistry.Marks;
+        for (var i = 0; i < marks.Length; i++)
+        {
+            var mark = marks[i];
+            if (mark.Rank is not (HuntMarkRank.A or HuntMarkRank.S) || HuntMarkRegistry.IsExpansionWideAt(i)) continue;
+            var name = HuntMarkRegistry.NameAt(i);
+            if (name.Length < 2) continue;
+            var start = text.IndexOf(name, StringComparison.OrdinalIgnoreCase);
+            var end = start + name.Length;
+            if (start < 0 || (start > 0 && char.IsLetterOrDigit(text[start - 1]))
+                || (end < text.Length && char.IsLetterOrDigit(text[end]))) continue;
+            if (mark.Rank == HuntMarkRank.S) return RankSignal.S;
+            result = RankSignal.A;
+            namedA = mark.NameId;
+        }
+        return result;
     }
 
     // Text naming the instance wins, then "same" for the one the poster last named. The link's glyph is only where the
@@ -228,7 +291,12 @@ internal sealed class FlagListener : IDisposable
             return;
         }
 
-        Spoken?.Invoke(new SpokenLine(name, worldId, chatType, message.Message.TextValue));
+        var text = message.Message.TextValue;
+        var speaker = new RideSpeaker(name, worldId, Svc.PlayerState.CurrentWorld.RowId);
+        var namedA = 0u;
+        var hint = Spoken is null ? RankSignal.None : NamedRank(text, out namedA);
+        if (calls.Speak(speaker, DateTime.UtcNow, text, hint, namedA)) return;
+        Spoken?.Invoke(new SpokenLine(name, worldId, chatType, text));
     }
 
     private static bool SpokenChannel(XivChatType chatType)
@@ -262,18 +330,21 @@ internal sealed class FlagListener : IDisposable
         => Array.IndexOf(hubTerritoryIds, territoryId) >= 0
         || Svc.Data.GetExcelSheet<TerritoryType>().GetRowOrDefault(territoryId)?.TerritoryIntendedUse.RowId == OpenWorldIntendedUse;
 
-    private static MapLinkPayload? FirstMapLink(SeString message)
+    private static MapLinkPayload? FirstMapLink(SeString message, out bool multiple)
     {
+        multiple = false;
+        MapLinkPayload? first = null;
         var payloads = message.Payloads;
         for (var index = 0; index < payloads.Count; index++)
         {
             if (payloads[index] is MapLinkPayload link)
             {
-                return link;
+                if (first is not null) multiple = true;
+                first ??= link;
             }
         }
 
-        return null;
+        return first;
     }
 
     // The game links every other player's name; the local player's own lines carry the name as plain text.
@@ -314,7 +385,8 @@ internal sealed class FlagListener : IDisposable
         for (var index = 0; index < count; index++)
         {
             var post = FromNewest(index);
-            if (post.SenderWorldId == worldId && string.Equals(post.SenderName, name, StringComparison.Ordinal))
+            if (post.ObservedWorldId == Svc.PlayerState.CurrentWorld.RowId && post.Review is { Withdrawn: false }
+                && RideSafety.SameSpeaker(name, worldId, post.SenderName, post.SenderWorldId))
             {
                 return post.Instance;
             }

@@ -20,7 +20,7 @@ public sealed class RideRecognitionTests
         Assert.Null(e.Observe("Scout", 1, Flag(2, 112, 2), 8, false, ""));
         Assert.Null(e.Observe("Scout", 1, Flag(12, 185), 62, false, ""));
         Assert.Null(e.Observe("Scout", 2, Flag(14, 235, 5), 5, false, ""));
-        Assert.NotNull(e.Observe("Scout", 1, Flag(20, 210, 5), 22, false, ""));
+        Assert.NotNull(e.Observe("Scout", 1, Flag(20, 210, 5), 8, false, ""));
     }
 
     [Theory]
@@ -36,12 +36,15 @@ public sealed class RideRecognitionTests
     }
 
     [Fact]
-    public void GatheringIsSpeechEvidenceButNeverAMarkFlag()
+    public void GatheringAndOffSiteFlagsCannotBecomeEvidence()
     {
         var e = new ConductorEvidence();
         Assert.Null(e.Observe("Lead", 1, Flag(0), 0, false, "Gather at the aetheryte"));
         Assert.Null(e.Observe("Lead", 1, Flag(5), 66, true, "Next mark"));
-        Assert.NotNull(e.Observe("Lead", 1, Flag(9), 65, false, ""));
+        Assert.Null(e.Observe("Lead", 1, Flag(9), 8, false, ""));
+        e.Hear("Lead", 1, Start.AddSeconds(10), "Next mark");
+        Assert.Null(e.Observe("Lead", 1, Flag(11), 8.01f, true, ""));
+        Assert.NotNull(e.Observe("Lead", 1, Flag(12), 8, false, ""));
     }
 
     [Fact]
@@ -55,24 +58,24 @@ public sealed class RideRecognitionTests
     }
 
     [Fact]
-    public void ShortFollowUpAndLocalMarkNameCanCorroborate()
+    public void SeparateInstructionCanCorroborateButNameAloneCannot()
     {
         var e = new ConductorEvidence();
         Assert.Null(e.Observe("Lead", 1, Flag(2), 2, false, ""));
         e.Hear("Lead", 1, Start.AddSeconds(10), "Hold pulls please");
         Assert.NotNull(e.Observe("Lead", 1, Flag(2), 2, false, ""));
-        Assert.NotNull(e.Observe("Other", 2, Flag(2), 65, true, "Pkuucha"));
+        Assert.Null(e.Observe("Other", 2, Flag(2), 2, true, "Next mark Pkuucha"));
         Assert.Null(e.Observe("Other", 2, Flag(10), null, true, "Pkuucha"));
-        Assert.NotNull(e.Observe("Other", 2, Flag(11), null, true, "Next mark Pkuucha"));
+        Assert.Null(e.Observe("Other", 2, Flag(11), null, true, "Next mark Pkuucha"));
     }
 
     [Fact]
-    public void ExplicitDifferentInstancesCanHaveTheSameSpawn()
+    public void ChangingOnlyInstanceCannotElectASender()
     {
         var e = new ConductorEvidence();
         Assert.Null(e.Observe("Lead", 1, Flag(0, instance: 1), 3, false, ""));
         Assert.Null(e.Observe("Lead", 1, Flag(5), 3, false, ""));
-        Assert.NotNull(e.Observe("Lead", 1, Flag(7, instance: 2), 3, false, ""));
+        Assert.Null(e.Observe("Lead", 1, Flag(7, instance: 2), 3, false, ""));
     }
 
     [Fact]

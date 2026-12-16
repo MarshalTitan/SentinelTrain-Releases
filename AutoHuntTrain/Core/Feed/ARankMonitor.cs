@@ -1,5 +1,6 @@
 using AutoHuntTrain.Core.Marks;
 using AutoHuntTrain.Core.Travel;
+using AutoHuntTrain.Core.Train;
 using Dalamud.Game.Chat;
 using Dalamud.Game.Text;
 using Dalamud.Game.Text.SeStringHandling.Payloads;
@@ -10,6 +11,7 @@ namespace AutoHuntTrain.Core.Feed;
 
 internal sealed class ARankMonitor : IDisposable
 {
+    internal RideReports Reports { get; } = new();
     internal ARankReportLog Log { get; } = new();
     internal ARankMonitor() => Svc.Chat.ChatMessage += OnChat;
     public void Dispose() => Svc.Chat.ChatMessage -= OnChat;
@@ -23,14 +25,16 @@ internal sealed class ARankMonitor : IDisposable
         if (links.Length != 1) return;
         var before = string.Concat(message.Payloads.TakeWhile(p => p is not MapLinkPayload).OfType<TextPayload>().Select(p => p.Text));
         var fullText = message.TextValue;
-        if (!SonarChatText.TryDeath(before, fullText, out var name, out var worldName)
+        if (!SonarChatText.TryReport(before, fullText, out var name, out var worldName, out var rankS, out var dead)
             || !Worlds.TryFind(worldName, out var world) || !world.Name.Equals(worldName, StringComparison.OrdinalIgnoreCase)) return;
 
-        var territory = links[0].TerritoryType.RowId;
+        var link = links[0];
+        var territory = link.TerritoryType.RowId;
+        var rank = rankS ? HuntMarkRank.S : HuntMarkRank.A;
         HuntMark? found = null;
         foreach (var mark in HuntMarkRegistry.Marks)
         {
-            if (mark.Rank != HuntMarkRank.A || mark.TerritoryId != territory
+            if (mark.Rank != rank || HuntMarkRegistry.SpawnTerritoryOf(mark.NameId) != territory
                 || !HuntMarkRegistry.NameOf(mark.NameId).Equals(name, StringComparison.OrdinalIgnoreCase)) continue;
             if (found.HasValue) return;
             found = mark;
@@ -45,6 +49,13 @@ internal sealed class ARankMonitor : IDisposable
             instance = i;
         }
 
-        Log.Add(new ARankReport(world.Id, world.Name, territory, instance, identified.NameId, name, DateTimeOffset.UtcNow));
+        // Keep the regional death history independent of the stricter rider input.
+        if (dead && rank == HuntMarkRank.A)
+            Log.Add(new ARankReport(world.Id, world.Name, territory, instance, identified.NameId, name, DateTimeOffset.UtcNow));
+
+        if (((ushort)chat.LogKind & 0x7F) != (ushort)XivChatType.Echo
+            || chat.Sender.Payloads.Any(p => p is PlayerPayload) || !FlagListener.ValidMap(territory, link.Map.RowId)) return;
+        var site = new RideSite(world.Id, territory, link.Map.RowId, instance ?? 0, link.RawX / 1000f, link.RawY / 1000f);
+        Reports.Add(site, rank, dead, DateTime.UtcNow);
     }
 }

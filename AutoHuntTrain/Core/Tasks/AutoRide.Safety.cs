@@ -1,0 +1,167 @@
+using AutoHuntTrain.Core.Ipc;
+using AutoHuntTrain.Core.Marks;
+using AutoHuntTrain.Core.Train;
+using AutoHuntTrain.Core.Travel;
+using ECommons.DalamudServices;
+using System.Numerics;
+using System.Threading.Tasks;
+
+namespace AutoHuntTrain.Core.Tasks;
+
+internal sealed partial class AutoRide
+{
+    private protected override bool TrainTargetAllowed(MarkSighting sighting, uint nameId, uint territory)
+    {
+        if (!followingFlag || atDetour || !StillOurs(followedFlag)
+            || followedFlag.TerritoryId != territory || Svc.ClientState.TerritoryType != territory
+            || (followedFlag.NamesInstance && LifestreamIPC.Instance.CurrentInstance() != followedFlag.Instance)
+            || !HuntMarkRegistry.TryGet(nameId, out var mark) || HuntMarkRegistry.SpawnTerritoryOf(nameId) != territory
+            || MarkFinder.Resolve(sighting) is not Dalamud.Game.ClientState.Objects.Types.IBattleNpc { IsTargetable: true, IsDead: false } npc
+            || npc.NameId != nameId || !RideSafety.MayEngage(mark.Rank, npc.CurrentHp, npc.MaxHp))
+            return false;
+
+        // The live, pinned actor supplies local A evidence. Avoid rescanning the whole object
+        // table on every combat tick, while still checking incoming S/death signals and withdrawals.
+        return Inspect(followedFlag, out _, nameId) == RideStop.FollowA;
+    }
+
+    private long nextLegCheck;
+    private bool legVetoed;
+    private bool atDetour;
+    private string holdStatus = string.Empty;
+
+    // All paths, including replay, held flags and instance overrides, use the actual world of receipt.
+    private static bool FreshForDeparture(in FlagPost flag)
+        => RideSafety.CanDepart(flag.PostedAtUtc, DateTime.UtcNow, Plugin.Instance.Configuration.LateJoinLimitSeconds);
+
+    private bool InRide(in FlagPost flag)
+    {
+        if (flag.Review is not { Withdrawn: false } || !flag.Site.Valid || !FlagListener.Listening(flag.ChatType)
+            || flag.ObservedWorldId != Svc.PlayerState.CurrentWorld.RowId
+            || flag.PostedAtUtc <= session.LastSettledFlagAtUtc || flag.PostedAtUtc > DateTime.UtcNow
+            || !float.IsFinite(flag.MapX) || !float.IsFinite(flag.MapY)
+            || !FlagListener.ValidMap(flag.TerritoryId, flag.MapId)) return false;
+        if ((!followingFlag || !ReferenceEquals(followedFlag.Review, flag.Review)) && !FreshForDeparture(flag)) return false;
+        if (announcement is not { } plan) return true;
+        if (plan.World.Id != flag.ObservedWorldId) return false;
+        if (catchingUp) return QualifiesWhileCatchingUp(flag);
+        return flag.PostedAtUtc >= plan.EarliestStartAtUtc - PickWindowBeforeStart || plan.StartIsGuessed;
+    }
+
+    private RideStop Inspect(in FlagPost flag) => Inspect(flag, out _);
+
+    private RideStop Inspect(in FlagPost flag, out ZoneMarkSighting local, uint pinnedA = 0)
+    {
+        local = default;
+        if (!InRide(flag) || flag.Review is not { } review) return RideStop.Reject;
+        if (review.NamedA != 0 && HuntMarkRegistry.SpawnTerritoryOf(review.NamedA) != flag.TerritoryId)
+            return RideStop.Reject;
+
+        var site = flag.Site;
+        var here = Svc.ClientState.TerritoryType == site.Zone;
+        var instance = here ? LifestreamIPC.Instance.CurrentInstance() : 0;
+        if (site.Instance == 0 && instance > 0) site = site with { Instance = instance };
+        var reports = Plugin.Instance.ARanks.Reports.Near(site, DateTime.UtcNow);
+        if (pinnedA != 0)
+        {
+            if (review.NamedA != 0 && review.NamedA != pinnedA) return RideStop.Reject;
+            reports |= RankSignal.A;
+        }
+        else if (here && instance == site.Instance
+            && TrySightZoneMark(site.Zone, new Vector3(site.X, 0, site.Z), out local))
+        {
+            if (local.Rank == HuntMarkRank.S) reports |= RankSignal.S;
+            else if (review.NamedA != 0 && review.NamedA != local.NameId) return RideStop.Reject;
+            else reports |= RankSignal.A;
+        }
+        return review.Decide(site, reports, Plugin.Instance.Configuration.ConfirmSharedSpawns);
+    }
+
+    private bool StillOurs(in FlagPost flag)
+        => RefreshConductor().Matches(flag) && InRide(flag);
+
+    private bool StopLeg()
+    {
+        if (!hasLegFlag) return false;
+        if (legVetoed || legFlag.Review is not { Withdrawn: false }) return true;
+        var now = Environment.TickCount64;
+        if (now < nextLegCheck) return false;
+        nextLegCheck = now + MarkHealthSampleMs;
+        if (!StillOurs(legFlag) || Inspect(legFlag) != RideStop.FollowA) legVetoed = true;
+        return legVetoed;
+    }
+
+    // This route deliberately never creates a RideLeg or passes a mark position to navigation.
+    private async Task<bool> CheckAtCrystal(FlagPost flag, RideStop decision, string label)
+    {
+        var zone = TerritoryNames.Of(flag.TerritoryId);
+        var point = new Vector3(flag.WorldX, 0, flag.WorldZ);
+        var detour = decision == RideStop.CrystalOnly;
+        atDetour = true;
+        holdStatus = "Holding for the next verified train link";
+        progress.ClearFlag();
+        offeredTerritoryId = 0;
+        progress.SetRidePhase(RidePhase.Travelling);
+        Diag($"{label}: {zone} {(detour ? "S detour" : "shared spawn without A confirmation")}. Only a direct aetheryte is allowed.");
+        if (!ZoneAetherytes.TryFindNearest(flag.TerritoryId, point, out var crystal)
+            || !StillOurs(flag) || hasPending || conductorEnded
+            || !await TravelToPlannedAetheryte(crystal.Id, label, anywhereInZone: false)
+            || CancelToken.IsCancellationRequested || Svc.ClientState.TerritoryType != flag.TerritoryId)
+        {
+            Diag($"{label}: no confirmed direct landing in {zone}. Waiting for another flag.");
+            return false;
+        }
+        if (!StillOurs(flag) || hasPending || conductorEnded) return false;
+        if (flag.NamesInstance && !await SwitchToInstance(flag.Instance, label)) return false;
+        if (!await WaitUntilTimed(() => Svc.ClientState.TerritoryType == flag.TerritoryId
+            && WithinReach(crystal.Position, AtAetheryteMeters), 10_000, label)) return false;
+        if (CancelToken.IsCancellationRequested || hasPending || conductorEnded || !StillOurs(flag)) return false;
+        progress.SetRidePhase(RidePhase.WaitingForFlag);
+        if (!detour)
+        {
+            // A report can arrive while changing maps. A later conductor link always takes priority.
+            Status = $"At {crystal.Name} · waiting for A-rank confirmation";
+            var until = Environment.TickCount64 + 45_000;
+            while (!CancelToken.IsCancellationRequested && !hasPending && !conductorEnded
+                && StillOurs(flag) && Environment.TickCount64 < until)
+            {
+                decision = Inspect(flag);
+                if (decision == RideStop.FollowA) return true;
+                if (decision != RideStop.AwaitEvidence) break;
+                await NextFrame(WaitPollFrames);
+            }
+        }
+        if (decision == RideStop.CrystalOnly && !CancelToken.IsCancellationRequested)
+        {
+            holdStatus = $"S detour · waiting at {crystal.Name} for the next train link";
+            Diag($"{label}: S detour in {zone}. Staying at {crystal.Name} for the next link.");
+            progress.CountFlag();
+        }
+        return false;
+    }
+
+    private async Task HandleFlag(FlagPost flag)
+    {
+        var decision = Inspect(flag);
+        if (decision == RideStop.Reject || !StillOurs(flag)) return;
+        if (decision != RideStop.FollowA && !await CheckAtCrystal(flag, decision, "ride-crystal"))
+        {
+            if (!CancelToken.IsCancellationRequested)
+            {
+                session.LastSettledFlagAtUtc = flag.PostedAtUtc;
+                BeginWaiting();
+            }
+            return;
+        }
+        if (CancelToken.IsCancellationRequested || hasPending || !FreshForDeparture(flag) || !StillOurs(flag)
+            || Inspect(flag) != RideStop.FollowA)
+        {
+            if (!CancelToken.IsCancellationRequested) BeginWaiting();
+            return;
+        }
+        atDetour = false;
+        legVetoed = false;
+        nextLegCheck = 0;
+        await FollowFlag(flag);
+    }
+}

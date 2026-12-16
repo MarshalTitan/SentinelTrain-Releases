@@ -14,15 +14,19 @@ internal static class SonarChatText
         name = candidate; return true;
     }
     public static bool TryDeath(string beforeLink, string fullText, out string name, out string world)
+        => TryReport(beforeLink, fullText, out name, out world, out var rankS, out var dead) && !rankS && dead;
+
+    internal static bool TryReport(string beforeLink, string fullText, out string name, out string world,
+        out bool rankS, out bool dead)
     {
-        const string prefix = "Rank A: ";
         const string suffix = " was just killed";
         name = world = string.Empty;
-        if (fullText.Length > 2048 || !beforeLink.StartsWith(prefix, StringComparison.Ordinal)
-            || !fullText.EndsWith(suffix, StringComparison.Ordinal)) return false;
-        var candidate = beforeLink[prefix.Length..].Trim();
+        rankS = beforeLink.StartsWith("Rank S: ", StringComparison.Ordinal);
+        dead = fullText.EndsWith(suffix, StringComparison.Ordinal);
+        if (fullText.Length > 2048 || (!rankS && !beforeLink.StartsWith("Rank A: ", StringComparison.Ordinal))) return false;
+        var candidate = beforeLink[8..].Trim();
         if (candidate.Length is < 1 or > 96 || candidate.Any(char.IsControl)
-            || !TryWorld(fullText[..^suffix.Length], out world)) return false;
+            || !TryWorld(dead ? fullText[..^suffix.Length] : fullText, out world)) return false;
         name = candidate;
         return true;
     }
