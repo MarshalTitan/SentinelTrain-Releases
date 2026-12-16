@@ -38,8 +38,6 @@ public sealed class Plugin : IDalamudPlugin
     private const uint OpenTrainLinkCommandId = 1;
     // A train's details link carries its announcement id as this plus the id, since a link hands its handler nothing else.
     private const uint TrainDetailsLinkBase = 1_000;
-    // Lifestream's own budget for a data center transfer is up to an hour; a plan older than this is a leftover, not a journey in flight.
-    private static readonly TimeSpan PendingJourneyMaxAge = TimeSpan.FromMinutes(90);
 
     [PluginService]
     internal static IDalamudPluginInterface PluginInterface { get; private set; } = null!;
@@ -68,6 +66,7 @@ public sealed class Plugin : IDalamudPlugin
     internal DalamudLinkPayload OpenTrainLink { get; }
     internal GlassworkHost GlassworkHost { get; }
 
+    private readonly FrameworkUpdates updates;
     private readonly DutyWatcher dutyWatcher;
     private readonly GmAlertWatcher gmAlertWatcher;
     private readonly PartyInviteWatcher partyInviteWatcher;
@@ -138,19 +137,16 @@ public sealed class Plugin : IDalamudPlugin
         PluginInterface.UiBuilder.OpenConfigUi += ToggleConfigUi;
         PluginInterface.UiBuilder.OpenMainUi += ToggleMainUi;
 
-        Svc.Framework.Update += OnFrameworkUpdate;
-        Svc.ClientState.Login += OnLogin;
+        updates = new FrameworkUpdates(OnLoginReady, OnFrameworkUpdate);
         Svc.ClientState.Logout += OnLogout;
-        if (Svc.ClientState.IsLoggedIn)
-        {
-            OnLogin();
-        }
     }
 
     private static string PluginDirectory => PluginInterface.AssemblyLocation.DirectoryName ?? string.Empty;
 
     public void Dispose()
     {
+        updates.Dispose();
+        Svc.ClientState.Logout -= OnLogout;
         ConductorBoard.Dispose();
         Flags.Posted -= Controller.NoteSpendingFlag;
         Controller.Stop();
@@ -162,9 +158,6 @@ public sealed class Plugin : IDalamudPlugin
         PluginInterface.UiBuilder.Draw -= OnDraw;
         PluginInterface.UiBuilder.OpenConfigUi -= ToggleConfigUi;
         PluginInterface.UiBuilder.OpenMainUi -= ToggleMainUi;
-        Svc.Framework.Update -= OnFrameworkUpdate;
-        Svc.ClientState.Login -= OnLogin;
-        Svc.ClientState.Logout -= OnLogout;
         Configuration.SaveIfPending();
 
         WindowSystem.RemoveAllWindows();
@@ -321,11 +314,8 @@ public sealed class Plugin : IDalamudPlugin
         Configuration.FlushPendingSave();
     }
 
-    private bool loginPending;
-
-    private void OnFrameworkUpdate(IFramework framework)
+    private void OnFrameworkUpdate()
     {
-        if (loginPending && !TryFinishLogin()) return;
         Feed.Tick();
         Notifier.Tick();
         PartyFinder.Tick();
@@ -388,21 +378,10 @@ public sealed class Plugin : IDalamudPlugin
         return Languages.IsKnown(osLanguage) ? Languages.Resolve(osLanguage).Code : Languages.English.Code;
     }
 
-    private bool TryFinishLogin()
+    private void OnLoginReady(ulong characterId)
     {
-        // Dalamud may signal login before the character and world are available.
-        if (!Svc.ClientState.IsLoggedIn || Svc.PlayerState.ContentId == 0
-            || Svc.PlayerState.CurrentWorld.RowId == 0 || Svc.Objects.LocalPlayer is null) return false;
-        loginPending = false;
-        Controller.CheckLoginOwner(Svc.PlayerState.ContentId);
+        Controller.CheckLoginOwner(characterId);
         ResumePendingTravel();
-        return true;
-    }
-
-    private void OnLogin()
-    {
-        loginPending = true;
-        TryFinishLogin();
         if (!Configuration.AutoShowOnLogin)
         {
             return;
@@ -413,7 +392,7 @@ public sealed class Plugin : IDalamudPlugin
 
     private void OnLogout(int type, int code)
     {
-        loginPending = false;
+        updates.Reset();
         ConductorBoard.Stop();
         Flags.Reset();
         Controller.OnCharacterLogout();
@@ -459,7 +438,7 @@ public sealed class Plugin : IDalamudPlugin
 
         var now = DateTime.UtcNow;
         if (TrainOrder.CanResume(ride.SavedAtUtc, ride.StartAtUtc, now, ride.CharacterId, Svc.PlayerState.ContentId)
-            && plan.StartedAtUtc <= now && now - plan.StartedAtUtc <= PendingJourneyMaxAge
+            && plan.CanResume(Svc.PlayerState.ContentId, now, withRide: true)
             && !DutyWatcher.InContent() && Controller.ResumeRide(ride))
         {
             RunLog.Info($"Resuming the ride to {ride.WorldName} after login.");
@@ -480,10 +459,10 @@ public sealed class Plugin : IDalamudPlugin
             return;
         }
 
-        var age = DateTime.UtcNow - plan.StartedAtUtc;
-        if (age > PendingJourneyMaxAge)
+        if (!plan.CanResume(Svc.PlayerState.ContentId, DateTime.UtcNow, withRide: false)
+            || DutyWatcher.InContent() || !Core.Ipc.NativeWorkflowPeers.Idle())
         {
-            RunLog.Info($"Dropping the pending journey to {plan.World}: it started {age.TotalMinutes:F0} minutes ago.");
+            RunLog.Info("Discarding an expired, unowned, incomplete or blocked journey.");
             Configuration.ClearPendingJourney();
             return;
         }

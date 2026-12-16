@@ -1,4 +1,6 @@
 using AutoHuntTrain;
+using AutoHuntTrain.Core;
+using ECommons.DalamudServices;
 using AutoHuntTrain.Core.Feed;
 using AutoHuntTrain.Core.Marks;
 using AutoHuntTrain.Core.Tasks;
@@ -41,6 +43,7 @@ public sealed class RideFlowTests
         var now = 2000L;
         Action<bool>[] blocks = [
             b => game.NavBusy = b, b => game.TravelBusy = b, b => game.Ready = !b,
+            b => game.TravelStatusKnown = !b, b => game.ContentId = b ? 0UL : 11UL,
             b => game.InDuty = b, b => game.IsCasting = b, b => game.IsDead = b,
             b => game.Busy = b, b => game.Active = b, b => Controller.Settling = b,
             b => Controller.SpendingBreak = b, b => Controller.Running = b,
@@ -267,6 +270,107 @@ public sealed class RideFlowTests
         Assert.True(await ride.ReachStart(Train(1, 3)));
         Assert.True(ride.hasPending);
         Assert.Empty(ride.Visits);
+    }
+
+    [Fact]
+    public void HotLoadWaitsForAFrameworkTickAndCompletesLoginBeforeAutomation()
+    {
+        game.GuardObjectTable = true;
+        var calls = new List<string>();
+        using (new FrameworkUpdates(id => calls.Add($"login {id}"), () => calls.Add("tick")))
+        {
+            Assert.Empty(calls);
+            Assert.Equal(0, game.PlayerReads);
+            Svc.Framework.Tick();
+            Svc.Framework.Tick();
+            Assert.Equal(new[] { "login 11", "tick", "tick" }, calls);
+            Assert.Equal(1, game.PlayerReads);
+        }
+        Svc.Framework.Tick();
+        Assert.Equal(3, calls.Count);
+    }
+
+    [Fact]
+    public void LoginWaitsForAllCharacterDataAndLogoutCancelsAnIncompleteLogin()
+    {
+        game.GuardObjectTable = true;
+        game.IsLoggedIn = false;
+        var characters = new List<ulong>();
+        var ticks = 0;
+        using var updates = new FrameworkUpdates(characters.Add, () => ticks++);
+        Svc.Framework.Tick();
+        game.IsLoggedIn = true;
+        game.ContentId = 0;
+        Svc.Framework.Tick();
+        game.ContentId = 11;
+        game.CurrentWorld = default;
+        Svc.Framework.Tick();
+        Assert.Equal(0, game.PlayerReads);
+        game.CurrentWorld = Worlds.Home;
+        game.PlayerReady = false;
+        Svc.Framework.Tick();
+        updates.Reset();
+        game.IsLoggedIn = false;
+        Svc.Framework.Tick();
+        Assert.Empty(characters);
+        Assert.Equal(0, ticks);
+        game.IsLoggedIn = game.PlayerReady = true;
+        game.ContentId = 22;
+        Svc.Framework.Tick();
+        Svc.Framework.Tick();
+        updates.Reset();
+        game.ContentId = 33;
+        Svc.Framework.Tick();
+        Assert.Equal(new ulong[] { 22, 33 }, characters);
+        Assert.Equal(3, ticks);
+    }
+
+    [Fact]
+    public void SavedTravelRequiresTheRightOwnerPurposeAndClock()
+    {
+        var trip = JourneyPlan.ToWorld("Destination", 0, 0, 0) with { CharacterId = 11 };
+        var now = trip.StartedAtUtc;
+        Assert.True(trip.CanResume(11, now, false));
+        Assert.False(trip.CanResume(22, now, false));
+        Assert.False((trip with { CharacterId = 0 }).CanResume(11, now, false));
+        Assert.False(trip.CanResume(11, now.AddTicks(-1), false));
+        Assert.False(trip.CanResume(11, now.AddMinutes(91), false));
+        Assert.False(trip.CanResume(11, now, true));
+        var ride = trip with { ForRide = true };
+        Assert.False(ride.CanResume(11, now, false));
+        Assert.True(ride.CanResume(11, now, true));
+        Assert.False((ride with { ReturnTrip = true }).CanResume(11, now, true));
+        Assert.False((trip with { World = "" }).CanResume(11, now, false));
+    }
+
+    [Fact]
+    public async Task NewerSonarMapWinsWhilePreparingAnInstanceSwitch()
+    {
+        var plan = Train(1, 3);
+        var ride = new AutoRide();
+        Death(1187, 1, instance: 2);
+        ride.AtCrystal = () => Death(1189, 2);
+        Assert.False(await ride.CatchUp(plan));
+        Assert.Empty(ride.Switches);
+        Assert.Equal(0u, ride.session.SonarZone);
+        ride.AtCrystal = null;
+        Assert.True(await ride.CatchUp(plan));
+        Assert.Equal(new uint[] { 1189 }, ride.Visits);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ConductorLinkCancelsPendingStartOrSonarInstanceChange(bool sonar)
+    {
+        var plan = Train(1, 3) with { Instance = 2 };
+        var ride = new AutoRide();
+        if (sonar) Death(1187, 1, instance: 2);
+        ride.AtCrystal = () => ride.hasPending = true;
+        Assert.True(await ride.ReachStart(plan));
+        Assert.True(ride.hasPending);
+        Assert.Empty(ride.Switches);
+        Assert.Equal(1, game.InstanceNumber);
     }
 
     [Fact]

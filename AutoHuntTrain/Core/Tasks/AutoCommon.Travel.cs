@@ -510,7 +510,8 @@ public abstract partial class AutoCommon
         return await TeleportToAetheryte(territoryId, chosen, $"{scope}-landmass");
     }
 
-    private protected async Task<bool> TeleportToAetheryte(uint territoryId, ZoneAetheryte aetheryte, string label)
+    private protected async Task<bool> TeleportToAetheryte(uint territoryId, ZoneAetheryte aetheryte, string label,
+        Func<bool>? mayDepart = null)
     {
         var moved = false;
         await RunWithStatusPinned($"Teleporting to {aetheryte.Name}", async () =>
@@ -523,7 +524,8 @@ public abstract partial class AutoCommon
 
             // Measured after any dismount, so a descent from flight does not pass for teleport progress.
             var before = current.Position;
-            var operation = new MoveOp(move => move.Teleport(territoryId, aetheryte.Position, allowSameZoneTeleport: true));
+            var operation = new MoveOp(move => move.Teleport(territoryId, aetheryte.Position, allowSameZoneTeleport: true))
+            { MayDepart = mayDepart };
             await RunCancellable(operation, TravelTeleportWatchdogMs, label, StuckDetector.IdleStallAbort(StuckDetector.IdleStallTimeoutMs));
             if (operation.Fault is { } fault)
             {

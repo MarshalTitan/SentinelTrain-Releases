@@ -102,7 +102,8 @@ internal static class RideRules
     }
 
     internal static bool TravelBlocked()
-        => !Svc.ClientState.IsLoggedIn || Svc.Objects.LocalPlayer is not { IsCasting: false, IsDead: false }
+        => !Svc.ClientState.IsLoggedIn || Svc.PlayerState.ContentId == 0 || Svc.PlayerState.CurrentWorld.RowId == 0
+        || Svc.Objects.LocalPlayer is not { IsCasting: false, IsDead: false }
         || Svc.Condition[ConditionFlag.Unconscious] || Svc.Condition[ConditionFlag.InCombat]
         || Svc.Condition[ConditionFlag.BetweenAreas] || Svc.Condition[ConditionFlag.BetweenAreas51]
         || InDuty();
@@ -115,7 +116,7 @@ internal static class RideRules
         }
 
         if (TravelBlocked()) return RideVerdict.CharacterBusy;
-        return LifestreamIPC.Instance.IsBusy() ? RideVerdict.LifestreamBusy : RideVerdict.Rideable;
+        return LifestreamIPC.Instance.KnownIdle() ? RideVerdict.Rideable : RideVerdict.LifestreamBusy;
     }
 
     // Only for a train in the player's region, whose reachability is known; the manual checks are not repeated.

@@ -67,7 +67,8 @@ public readonly record struct PendingRide(
     // Id 0 is never handed out by the feed, so the rebuilt train cannot shadow a listed one.
     internal bool TryToAnnouncement(out Announcement announcement)
     {
-        if (!Worlds.TryFindById(WorldId, out var world))
+        if (!Worlds.TryFindById(WorldId, out var world)
+            || !string.Equals(world.Name, WorldName, StringComparison.OrdinalIgnoreCase))
         {
             announcement = default;
             return false;

@@ -114,7 +114,8 @@ internal sealed partial class AutoRide
             return false;
         }
         if (!StillOurs(flag) || hasPending || conductorEnded) return false;
-        if (flag.NamesInstance && (!await SwitchToInstance(flag.Instance, label)
+        if (flag.NamesInstance && (!await SwitchToInstance(flag.Instance, label,
+                () => !hasPending && !conductorEnded && StillOurs(flag) && Inspect(flag) != RideStop.Reject)
             || !RideSafety.InstanceMatches(flag.Instance, LifestreamIPC.Instance.CurrentInstance()))) return false;
         if (!await WaitUntilTimed(() => Svc.ClientState.TerritoryType == flag.TerritoryId
             && WithinReach(crystal.Position, AtAetheryteMeters), 10_000, label)) return false;

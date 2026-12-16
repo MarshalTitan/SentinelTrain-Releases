@@ -10,6 +10,10 @@ internal sealed partial class MoveOp(Func<MoveOp, Task> body) : AutoTask
     // The task runner swallows exceptions, so a failed move would otherwise look like a clean arrival.
     public Exception? Fault { get; private set; }
 
+    // Preparing the cast can yield for several frames after the caller last checked the destination.
+    internal Func<bool>? MayDepart { get; init; }
+    private bool CanDepart() => !CancelToken.IsCancellationRequested && MayDepart?.Invoke() != false;
+
     protected override async Task Execute()
     {
         try

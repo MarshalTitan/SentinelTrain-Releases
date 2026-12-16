@@ -5,8 +5,16 @@ using Xunit;
 namespace ECommons.DalamudServices
 {
     internal static partial class Svc { public static TestFramework Framework { get; } = new(); }
-    internal sealed class TestFramework
+    internal sealed class TestFramework : Dalamud.Plugin.Services.IFramework
     {
+        internal event Action<Dalamud.Plugin.Services.IFramework>? Update;
+        internal bool InUpdate { get; private set; }
+        internal void Tick()
+        {
+            InUpdate = true;
+            try { Update?.Invoke(this); }
+            finally { InUpdate = false; }
+        }
         internal Queue<Func<Task>> Pending { get; } = new();
         internal TaskScheduler Scheduler { get; } = new ConcurrentExclusiveSchedulerPair().ExclusiveScheduler;
         internal TaskCompletionSource? Frame { get; set; }

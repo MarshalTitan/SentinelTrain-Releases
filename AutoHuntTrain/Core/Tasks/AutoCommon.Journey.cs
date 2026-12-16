@@ -210,8 +210,8 @@ public abstract partial class AutoCommon
             });
         }
 
-        await WaitForLifestreamIdle(label);
-        if (!await WaitForPlayerReady())
+        if (!await WaitForLifestreamIdle(label) || !await WaitForPlayerReady()
+            || !OnWorld(Svc.Objects.LocalPlayer, target.Id))
         {
             return Unreached(JourneyOutcome.WorldUnreached);
         }
@@ -251,8 +251,12 @@ public abstract partial class AutoCommon
         if (crossDataCenter)
         {
             // Written before the request, because Lifestream logs the character out to make the transfer.
-            Plugin.Instance.Configuration.SetPendingJourney(plan);
+            var owner = Svc.PlayerState.ContentId;
+            if (owner == 0 || !Svc.ClientState.IsLoggedIn) return false;
+            // A partially written train transfer must never turn into a standalone journey.
+            Plugin.Instance.Configuration.SetPendingJourney(plan with { CharacterId = owner, ForRide = this is AutoRide });
             OnDataCenterTransferRequested();
+            Plugin.Instance.Configuration.SaveIfPending();
         }
 
         Status = crossDataCenter ? $"Travelling to {target.Name} on {target.DataCenterName}" : $"Changing world to {target.Name}";
@@ -373,7 +377,7 @@ public abstract partial class AutoCommon
     }
 
     // Lifestream goes busy again briefly after an arrival, so the next step waits for a quiet spell.
-    private async Task WaitForLifestreamIdle(string label)
+    private async Task<bool> WaitForLifestreamIdle(string label)
     {
         var lifestream = LifestreamIPC.Instance;
         var deadline = Environment.TickCount64 + LifestreamIdleBudgetMs;
@@ -388,7 +392,7 @@ public abstract partial class AutoCommon
             }
             else if (now - idleSinceMs >= LifestreamIdleWindowMs)
             {
-                return;
+                return true;
             }
 
             await DelayMs(HopPollMs);
@@ -396,8 +400,9 @@ public abstract partial class AutoCommon
 
         if (!CancelToken.IsCancellationRequested)
         {
-            Diag($"{label}: Lifestream stayed busy for {LifestreamIdleBudgetMs / TimeUnits.MillisecondsPerSecond}s after the arrival; carrying on");
+            Warn($"{label}: Lifestream did not settle after arrival. No further travel will be requested.");
         }
+        return false;
     }
 
     protected async Task<bool> TravelToPlannedAetheryte(uint aetheryteId, string label, bool anywhereInZone,
@@ -443,7 +448,7 @@ public abstract partial class AutoCommon
         var reached = false;
         if (Svc.ClientState.TerritoryType == territoryId)
         {
-            reached = await TeleportToAetheryte(territoryId, aetheryte, $"{label}-aetheryte");
+            reached = await TeleportToAetheryte(territoryId, aetheryte, $"{label}-aetheryte", mayDepart);
         }
         else
         {
@@ -476,8 +481,15 @@ public abstract partial class AutoCommon
         return lifestream.NumberOfInstances() > 0 || lifestream.CurrentInstance() > 0;
     }
 
-    private protected async Task<bool> SwitchToInstance(int instance, string label)
+    private protected async Task<bool> SwitchToInstance(int instance, string label, Func<bool>? mayDepart = null)
     {
+        var world = Svc.PlayerState.CurrentWorld.RowId;
+        var territory = Svc.ClientState.TerritoryType;
+        bool StillCurrent() => !CancelToken.IsCancellationRequested && Svc.ClientState.IsLoggedIn
+            && world != 0 && Svc.PlayerState.CurrentWorld.RowId == world
+            && territory != 0 && Svc.ClientState.TerritoryType == territory && mayDepart?.Invoke() != false;
+
+        if (instance is < 1 or > 9 || !StillCurrent()) return false;
         var lifestream = LifestreamIPC.Instance;
         var zoneName = TerritoryNames.Of(Svc.ClientState.TerritoryType);
         if (!ZoneHasInstances())
@@ -513,7 +525,7 @@ public abstract partial class AutoCommon
             }
 
             var scope = $"{label}-instance#{attempt}";
-            if (!await ReadyInstanceSwitcher(scope))
+            if (!StillCurrent() || !await ReadyInstanceSwitcher(scope, StillCurrent) || !StillCurrent())
             {
                 return false;
             }
@@ -526,6 +538,7 @@ public abstract partial class AutoCommon
                 return true;
             }
 
+            if (lifestream.IsBusy() || Feed.RideRules.TravelBlocked()) return false;
             Status = $"Switching to instance {instance}";
             Diag($"{scope}: asking Lifestream to switch from instance {lifestream.CurrentInstance()} to {instance} of {zoneName} ({ConditionTag()})");
             lifestream.ChangeInstance(instance);
@@ -540,6 +553,7 @@ public abstract partial class AutoCommon
                 return false;
             }
 
+            if (!StillCurrent()) return false;
             Diag($"{scope}: still in instance {lifestream.CurrentInstance()}, the instance may be full; retrying after {InstanceRetryBackoffMs / TimeUnits.MillisecondsPerSecond}s");
             if (lifestream.IsBusy())
             {
@@ -555,7 +569,7 @@ public abstract partial class AutoCommon
     }
 
     // Lifestream switches instances through the aetheryte's own menu, so the character has to stand next to one.
-    private async Task<bool> ReadyInstanceSwitcher(string scope)
+    private async Task<bool> ReadyInstanceSwitcher(string scope, Func<bool> stillCurrent)
     {
         var lifestream = LifestreamIPC.Instance;
         if (await SettleInstanceSwitcher($"{scope}-settle"))
@@ -568,12 +582,13 @@ public abstract partial class AutoCommon
             return false;
         }
 
+        if (!stillCurrent()) return false;
         Vector3 aetherytePosition;
         if (FindNearestAetheryteObject() is { } aetheryte)
         {
             aetherytePosition = aetheryte.Position;
         }
-        else if (await TeleportForInstanceSwitch(scope) is { } landedAt)
+        else if (await TeleportForInstanceSwitch(scope, stillCurrent) is { } landedAt)
         {
             // The teleport can land inside Lifestream's reach of the aetheryte, and then there is nothing to walk.
             if (await SettleInstanceSwitcher($"{scope}-teleport-settle"))
@@ -588,6 +603,7 @@ public abstract partial class AutoCommon
             return false;
         }
 
+        if (!stillCurrent()) return false;
         Status = "Walking to the aetheryte";
         Diag($"{scope}: walking {DistanceTo(aetherytePosition):F0}m to the aetheryte to switch instances");
         if (!await TravelTo(Svc.ClientState.TerritoryType, aetherytePosition, InstanceAetheryteReachMeters))
@@ -635,7 +651,7 @@ public abstract partial class AutoCommon
 
     // Out of sight of every aetheryte, the attuned one nearest the character is teleported to instead. Where it landed,
     // or null when there is none or the teleport failed.
-    private async Task<Vector3?> TeleportForInstanceSwitch(string scope)
+    private async Task<Vector3?> TeleportForInstanceSwitch(string scope, Func<bool> stillCurrent)
     {
         var territoryId = Svc.ClientState.TerritoryType;
         var zoneName = TerritoryNames.Of(territoryId);
@@ -647,7 +663,7 @@ public abstract partial class AutoCommon
         }
 
         Diag($"{scope}: no aetheryte in sight; teleporting to {aetheryte.Name}, the attuned one nearest in {zoneName}, to switch instances");
-        if (await TeleportToAetheryte(territoryId, aetheryte, $"{scope}-teleport"))
+        if (await TeleportToAetheryte(territoryId, aetheryte, $"{scope}-teleport", stillCurrent))
         {
             return aetheryte.Position;
         }

@@ -98,6 +98,9 @@ internal sealed class LifestreamIPC
     public uint ActiveAetheryte()
         => IpcGate.Invoke(activeAetheryte.HasFunction, () => activeAetheryte.InvokeFunc(), 0u, "Lifestream active aetheryte unavailable");
 
+    // A failed status call cannot establish that a new ride can acquire travel.
+    public bool KnownIdle() => isBusy.HasFunction && !IpcGate.Invoke(true, isBusyCall, true, IsBusyFailed);
+
     public bool IsBusy()
         => IpcGate.Invoke(isBusy.HasFunction, isBusyCall, false, IsBusyFailed);
 

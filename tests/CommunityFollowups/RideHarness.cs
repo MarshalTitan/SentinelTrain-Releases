@@ -12,6 +12,8 @@ using Dalamud.Game.ClientState.Conditions;
 using ECommons.DalamudServices;
 using System.Numerics;
 
+namespace Dalamud.Plugin.Services { internal interface IFramework { } }
+
 namespace Dalamud.Game.ClientState.Conditions
 {
     internal enum ConditionFlag { InCombat, Unconscious, BetweenAreas, BetweenAreas51, InDutyQueue }
@@ -43,7 +45,20 @@ namespace AutoHuntTrain
         public bool Busy { get; set; }
         public bool Active { get; set; }
         public bool IsLoggedIn { get; set; } = true;
-        public Plugin? LocalPlayer => IsLoggedIn ? this : null;
+        public ulong ContentId { get; set; } = 11;
+        public bool PlayerReady { get; set; } = true;
+        public bool GuardObjectTable { get; set; }
+        public int PlayerReads { get; private set; }
+        public Plugin? LocalPlayer
+        {
+            get
+            {
+                if (GuardObjectTable && !Svc.Framework.InUpdate)
+                    throw new InvalidOperationException("Not on main thread!");
+                PlayerReads++;
+                return IsLoggedIn && PlayerReady ? this : null;
+            }
+        }
         public bool IsCasting { get; set; }
         public bool IsDead { get; set; }
         public bool InDuty { get; set; }
@@ -54,6 +69,7 @@ namespace AutoHuntTrain
         public int InstanceNumber { get; set; } = 1;
         public bool ProviderBusy { get; set; }
         public bool TravelBusy { get; set; }
+        public bool TravelStatusKnown { get; set; } = true;
         public bool NavBusy { get; set; }
         public bool Ready { get; set; } = true;
         public void Print(string _) { }
@@ -111,6 +127,7 @@ namespace AutoHuntTrain.Core.Ipc
     {
         public static LifestreamIPC Instance { get; } = new();
         public bool IsAvailable => true;
+        public bool KnownIdle() => Plugin.Instance.TravelStatusKnown && !Plugin.Instance.TravelBusy;
         public bool IsBusy() => Plugin.Instance.TravelBusy;
         public int CurrentInstance() => Plugin.Instance.InstanceNumber;
     }
@@ -247,8 +264,11 @@ namespace AutoHuntTrain.Core.Tasks
             if (Attuned) Svc.ClientState.TerritoryType = zone;
             return Task.FromResult(Attuned);
         }
-        private Task<bool> SwitchToInstance(int instance, string label)
+        public Action? AtCrystal { get; set; }
+        private Task<bool> SwitchToInstance(int instance, string label, Func<bool> mayDepart)
         {
+            AtCrystal?.Invoke();
+            if (!mayDepart()) return Task.FromResult(false);
             Switches.Add(instance);
             Plugin.Instance.InstanceNumber = instance;
             return Task.FromResult(true);

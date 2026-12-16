@@ -86,7 +86,8 @@ internal sealed partial class AutoRide
                     : await TravelToStartZone(plan);
                 if (StartStillCurrent(plan))
                 {
-                    if (reached && (!plan.NamesInstance || await SwitchToInstance(plan.Instance, JourneyLabel))) break;
+                    if (reached && (!plan.NamesInstance || await SwitchToInstance(plan.Instance, JourneyLabel,
+                            () => StartStillCurrent(plan)))) break;
                     if (StartStillCurrent(plan))
                     {
                         EndOnJourney(plan, ExpansionGroups.Name(plan.Group), reached ? JourneyOutcome.InstanceUnreached : JourneyOutcome.AetheryteUnreached);
@@ -105,7 +106,7 @@ internal sealed partial class AutoRide
     // waiting for chat or preparing a second teleport attempt.
     private bool StartStillCurrent(Announcement plan)
         => !EndSearchIfDue(plan, recheckFeed: true) && !hasPending && !conductorEnded
-        && !listener.HasPendingReview(conductor) && !RideRules.TravelBlocked()
+        && !listener.HasPendingReview(conductor) && !RideRules.TravelBlocked() && !LifestreamIPC.Instance.IsBusy()
         && Svc.PlayerState.CurrentWorld.RowId == plan.World.Id && !LatestSearchKill(plan, out _);
 
     // Read the latest matching death again just before travelling. Changes while in transit
@@ -132,14 +133,14 @@ internal sealed partial class AutoRide
         var listeningSince = DateTime.UtcNow;
         if (travel)
         {
+            // Recheck both the map and the instance after preparation, including the wait at the crystal.
+            bool StillCurrent() => CanUseSonar(plan) && !EndSearchIfDue(plan, recheckFeed: true)
+                && LatestSearchKill(plan, out var latest) && latest.Sequence == kill.Sequence;
             progress.SetRidePhase(RidePhase.CatchingUp);
             progress.SetCatchUp(kill.Zone, 0, 0, listening: false);
             if (!reached)
             {
                 Status = $"Sonar · travelling to {zone}";
-                // Do not retry a superseded listening map or use Return for a speculative catch-up.
-                bool StillCurrent() => CanUseSonar(plan) && !EndSearchIfDue(plan, recheckFeed: true)
-                    && LatestSearchKill(plan, out var latest) && latest.Sequence == kill.Sequence;
                 reached = await TeleportToTerritory(kill.Zone, Vector3.Zero, CatchUpLabel, ZoneTeleportWatchdogMs,
                     attempts: 2, mayDepart: StillCurrent);
             }
@@ -148,7 +149,7 @@ internal sealed partial class AutoRide
                 && !sonar.TryLatest(plan, DateTime.UtcNow, kill.Sequence, out _)
                 && lifestream.CurrentInstance() > 0 && lifestream.CurrentInstance() != kill.Instance)
             {
-                if (!await SwitchToInstance(kill.Instance, CatchUpLabel))
+                if (!await SwitchToInstance(kill.Instance, CatchUpLabel, StillCurrent) && StillCurrent())
                     Warn($"Ride: could not switch to instance {kill.Instance} in {zone}. Listening in the current instance.");
             }
             progress.SetCatchUp(0, 0, 0, listening: false);
@@ -156,7 +157,7 @@ internal sealed partial class AutoRide
 
         if (CancelToken.IsCancellationRequested || session.CompletedByStopCondition) return false;
         reached |= Svc.ClientState.TerritoryType == kill.Zone;
-        if (!reached && (!CanUseSonar(plan) || sonar.TryLatest(plan, DateTime.UtcNow, kill.Sequence, out _)))
+        if (sonar.TryLatest(plan, DateTime.UtcNow, kill.Sequence, out _) || (!reached && !CanUseSonar(plan)))
         {
             if (session.ArrivedAtTrain) BeginWaiting();
             return false;

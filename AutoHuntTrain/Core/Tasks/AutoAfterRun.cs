@@ -82,7 +82,8 @@ public sealed class AutoAfterRun(AfterRunAction action, string commandBlock) : A
     {
         const string label = "Ul'dah standby";
         if (Plugin.Instance.Controller.HasTrainBeforeStandby()
-            || !await TravelToPlannedAetheryte(UldahAetheryteId, label, anywhereInZone: false)
+            || !await TravelToPlannedAetheryte(UldahAetheryteId, label, anywhereInZone: false,
+                mayDepart: () => IsSafeToFinish() && !Plugin.Instance.Controller.HasTrainBeforeStandby())
             || CancelToken.IsCancellationRequested)
         {
             return;

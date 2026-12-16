@@ -117,7 +117,7 @@ internal sealed partial class AutoHuntController
 
     private static bool ReadyToDispatch()
         => ExternalPlugins.AllRequiredReady() && NativeWorkflowPeers.Idle()
-        && LifestreamIPC.Instance.IsAvailable && NavmeshIPC.Instance.KnownRunning() == false
+        && LifestreamIPC.Instance.KnownIdle() && NavmeshIPC.Instance.KnownRunning() == false
         && !NavmeshIPC.Instance.IsPathfinding();
 
     private Announcement? NewestTrain(DateTime nowUtc)

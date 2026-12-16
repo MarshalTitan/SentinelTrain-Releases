@@ -342,7 +342,8 @@ public abstract partial class AutoCommon
             if (mayDepart?.Invoke() == false) return false;
             if (Svc.ClientState.TerritoryType != hopTerritoryId)
             {
-                var operation = new MoveOp(move => move.Teleport(hopTerritoryId, hopDestination, allowSameZoneTeleport: false));
+                var operation = new MoveOp(move => move.Teleport(hopTerritoryId, hopDestination, allowSameZoneTeleport: false))
+                { MayDepart = mayDepart };
                 var completed = await RunCancellable(operation, perAttemptTimeoutMs, scope, StuckDetector.IdleStallAbort(StuckDetector.IdleStallTimeoutMs));
                 if (operation.Fault is { } fault)
                 {
@@ -358,7 +359,7 @@ public abstract partial class AutoCommon
             if (viaGateway && Svc.ClientState.TerritoryType == hopTerritoryId)
             {
                 if (mayDepart?.Invoke() == false) return false;
-                await RideAethernetInto(territoryId, destination, gateway, scope);
+                await RideAethernetInto(territoryId, destination, gateway, scope, mayDepart);
             }
 
             if (Svc.ClientState.TerritoryType == territoryId)
@@ -469,7 +470,7 @@ public abstract partial class AutoCommon
 
     // Second leg of a gateway territory: walk to the hub's aetheryte and ride its aethernet in. It runs without the idle
     // guard, because the walk-up, the menu and the hop all hold the character still in ways it reads as a stuck teleport.
-    private async Task RideAethernetInto(uint territoryId, Vector3 destination, ZoneGateway gateway, string scope)
+    private async Task RideAethernetInto(uint territoryId, Vector3 destination, ZoneGateway gateway, string scope, Func<bool>? mayDepart)
     {
         Status = $"Riding the aethernet from {gateway.Name}";
         await WaitForNavmeshReady(AethernetNavmeshWaitMs, AethernetNavmeshPollFrames);
@@ -490,7 +491,7 @@ public abstract partial class AutoCommon
             Diag($"{scope}: reached {gateway.Name}; riding its aethernet into territory {territoryId}");
         }
 
-        var operation = new MoveOp(move => move.Aethernet(territoryId, aim));
+        var operation = new MoveOp(move => move.Aethernet(territoryId, aim)) { MayDepart = mayDepart };
         await RunCancellable(operation, AethernetLegMs, $"{scope}-aethernet");
         if (operation.Fault is { } fault)
         {

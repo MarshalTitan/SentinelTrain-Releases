@@ -29,13 +29,21 @@ internal sealed partial class AutoHuntController
     internal void OnCharacterLogout()
     {
         RevokeSpendingBreak();
-        if (session is not null && Phase != HuntPhase.Finishing
-            && Plugin.Instance.Configuration.PendingJourney is null) Stop();
+        if (Plugin.Instance.Configuration.PendingJourney is null
+            && ((session is not null && Phase != HuntPhase.Finishing)
+                || Automation.Instance.CurrentTask is AutoGoto or AutoJourney)) Stop();
     }
 
     internal void CheckLoginOwner(ulong characterId)
     {
         if (session is { } ride && (characterId == 0 || ride.OwnerId != characterId)) Stop();
+        if (Automation.Instance.CurrentTask is AutoJourney
+            && Plugin.Instance.Configuration.PendingJourney is { } plan
+            && !plan.CanResume(characterId, DateTime.UtcNow, withRide: false))
+        {
+            Automation.Instance.Stop();
+            Plugin.Instance.Configuration.ClearPendingJourney();
+        }
     }
 
     public string Status => Settling ? AutoHuntTrain.Core.Localization.Loc.T(AutoHuntTrain.Core.Localization.L.Conductor.CleanupPending) : PauseReason switch
@@ -416,6 +424,11 @@ internal sealed partial class AutoHuntController
             reason = "a manual spending break is active";
         else if (Settling)
             reason = "the previous task is still finishing";
+        else if (Plugin.Instance.PartyFinderListing.Busy)
+            reason = "Party Finder is still updating";
+        else if (!Running && ExternalPlugins.IsInstalled(ExternalPlugin.Vnavmesh)
+            && (NavmeshIPC.Instance.KnownRunning() != false || NavmeshIPC.Instance.IsPathfinding()))
+            reason = "vnavmesh is busy or its path status is unavailable";
         else
             reason = NativeWorkflowPeers.BlockingReason();
 

@@ -47,6 +47,8 @@ internal sealed partial class MoveOp
         await WaitWhile(Navmesh.IsPathfinding, "WaitingForPathfinding");
         CancelToken.ThrowIfCancellationRequested();
 
+        if (!CanDepart() || stopCondition?.Invoke() == true) return;
+
         // Release this operation’s path when it finishes, faults or is cancelled.
         try
         {
@@ -82,6 +84,7 @@ internal sealed partial class MoveOp
 
         await StopPathfinding();
         await WaitUntil(() => !Zoning && PlayerState.Interactable && !PlayerState.IsBusy, "Waiting for teleport");
+        if (!CanDepart() || (!allowSameZoneTeleport && Svc.ClientState.TerritoryType == territoryId)) return;
         Status = $"Teleporting to {landing.Aetheryte.Name}";
         ErrorIf(!LifestreamIPC.Instance.Teleport(landing.Aetheryte.Id, 0), "Teleport request was rejected.");
         await WaitUntil(() => Zoning, "Waiting for teleport to begin");
@@ -108,6 +111,7 @@ internal sealed partial class MoveOp
         }
         if (PlayerState.Mounted) await Dismount();
         await WaitUntil(() => ipc.ActiveAetheryte() == source.Id && !ipc.IsBusy(), "Boarding the aethernet");
+        if (!CanDepart() || Svc.ClientState.TerritoryType != current) return;
         ErrorIf(!ipc.RideAethernet(target.Id), $"Lifestream could not reach {target.Name}.");
         try
         {

@@ -1,7 +1,7 @@
-Auto-join keeps the newest eligible train while travel is blocked. Stop dismisses the current queue until a new announcement. Sonar rechecks the latest matching A-rank death before teleporting and gives conductor links priority.
+Sentinel Train now loads while you are already logged in. Character checks, saved travel and the optional Train window wait for a game frame with a valid player and world.
 
-Withdrawals and S-rank detours no longer count toward identifying a conductor. Instance corrections keep the reviewed link, and the rider verifies the destination before approaching. Combat checks the same live A rank at or below 95% HP and leaves other BossMod presets alone during cleanup.
+Train rechecks the destination before a teleport or instance switch. A conductor link or a newer matching Sonar report can cancel an obsolete move. A new ride waits for travel helpers to be idle.
 
-Pausing preserves flag progress. A saved train transfer can resume only on the same character while the listing is valid. Finish any active transfer before updating. Older saves without a character ID are discarded.
+Finish any active data center transfer before updating. Older pending journeys without a character ID are discarded. Your settings and ride history are preserved.
 
-For catch-up, enable **A-rank death messages** in Sonar Echo and **Catch up with Sonar** in Sentinel Train. Sonar reports select a listening map only. They cannot identify the party that killed a mark.
+Use `/strain` to open Train and `/strain deps` to check helpers. For catch-up, enable A-rank death reports in Sonar Echo and **Catch up with Sonar** in Train. Manual **Ride** works with auto-join off.
