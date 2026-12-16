@@ -32,7 +32,7 @@ internal static partial class L
         public static readonly LocString RegionUnknown = new("feed.region.unknown", "??");
         public static readonly LocString Ride = new("feed.ride", "Ride");
         public static readonly LocString RideHint = new("feed.rideHint", "Travel to the start of this train and follow it");
-        public static readonly LocString RideCatchUpHint = new("feed.rideCatchUpHint", "The train has moved on from its start; the ride catches up with it");
+        public static readonly LocString RideCatchUpHint = new("feed.rideCatchUpHint", "Listen for the conductor on the latest matching Sonar A-rank death map");
         public static readonly LocString SHunt = new("feed.sHunt", "S-Hunt");
         public static readonly LocString SHuntHint = new("feed.sHuntHint", "Travel to this S rank, wait for another player to pull, then join the fight");
         public static readonly LocString AutoMarker = new("feed.autoMarker", "Auto");
@@ -58,7 +58,7 @@ internal static partial class L
         public static readonly LocString AutoJoinShadowbringers = new("feed.settings.autoJoinShb", "Auto-join Shadowbringers trains");
         public static readonly LocString AutoJoinEndwalker = new("feed.settings.autoJoinEw", "Auto-join Endwalker trains");
         public static readonly LocString AutoJoinDawntrail = new("feed.settings.autoJoinDt", "Auto-join Dawntrail trains");
-        public static readonly LocString AutoJoinHelp = new("feed.settings.autoJoinHelp", "Trains of this expansion are joined without a click when they pass the rules below. Every train can always be ridden with its Ride button.");
+        public static readonly LocString AutoJoinHelp = new("feed.settings.autoJoinHelp", "Auto-join chooses the newest eligible train post across enabled expansions. You can still choose a specific train with Ride.");
         public static readonly LocString DataCenters = new("feed.settings.dataCenters", "Allowed data centers");
         public static readonly LocString DataCentersHelp = new("feed.settings.dataCentersHelp", "Auto-join and the train notifications take only trains on the ticked data centers, and the My data centers view lists only them. With none ticked, only your home data center counts.");
         public static readonly LocString AllHidden = new("feed.allHidden", "Trains were announced, but none on your allowed data centers. Pick My region or Everywhere to see the others.");
@@ -71,7 +71,7 @@ internal static partial class L
         public static readonly LocString CrossDataCenter = new("feed.settings.crossDataCenter", "Auto-join on other data centers");
         public static readonly LocString CrossDataCenterHelp = new("feed.settings.crossDataCenterHelp", "Let auto-join take a train that needs a data center transfer; a Ride button click can always cross. The transfer logs the character out and back in, and Lifestream must have data center travel enabled.");
         public static readonly LocString MinimumLead = new("feed.settings.minimumLead", "Lead time for another data center");
-        public static readonly LocString MinimumLeadHelp = new("feed.settings.minimumLeadHelp", "Auto-join skips a train on another data center whose start is closer than this, because a data center transfer takes minutes plus a queue. Trains on your own data center are joined as soon as they are announced, and a train that already started is still joined for three minutes after its start.");
+        public static readonly LocString MinimumLeadHelp = new("feed.settings.minimumLeadHelp", "Auto-join skips a train on another data center whose start is closer than this, because a data center transfer takes minutes plus a queue. A train on your current data center stays eligible until its 20-minute listing expires.");
         public static readonly LocString SnoozeLength = new("feed.settings.snoozeLength", "Snooze length");
         public static readonly LocString SnoozeLengthHelp = new("feed.settings.snoozeLengthHelp", "How long /strain snooze suspends auto-join and the train notifications. /strain snooze off lifts it early.");
     }

@@ -23,11 +23,8 @@ internal readonly record struct Announcement(
     ConductorIdentity Conductor,
     string Message)
 {
-    // Past this the conductor has left the start zone, so auto-join passes the train and a ride catches up instead.
+    // Display only. The search remains open until the listing expires.
     public static readonly TimeSpan InProgressAfter = TimeSpan.FromMinutes(3);
-
-    // A train leaves the list this long after its start, and a ride still looking for it gives up then.
-    public static readonly TimeSpan ListedAfterStart = TimeSpan.FromMinutes(20);
 
     // A post that names no start is usually written some minutes ahead of the train, so the post time standing in for
     // the start is given this long before the train counts as under way.
@@ -72,9 +69,9 @@ internal readonly record struct Announcement(
     public DateTime LatestStartAtUtc => StartIsGuessed ? StartAtUtc + GuessedStartGrace : StartAtUtc;
     public bool InProgressAt(DateTime nowUtc) => nowUtc - LatestStartAtUtc > InProgressAfter;
 
-    public bool CatchUpDueAt(DateTime nowUtc) => IsTrain && InProgressAt(nowUtc);
-
-    public bool PastTrainListingAt(DateTime nowUtc) => nowUtc - LatestStartAtUtc > ListedAfterStart;
+    internal TrainOrder Order => new(PostedAtUtc, ReceivedAtUtc, Id);
+    internal bool AutoJoinRetired { get; init; }
+    public bool PastTrainListingAt(DateTime nowUtc) => TrainOrder.Expired(StartAtUtc, nowUtc);
 
     public bool SameTrainAs(in Announcement other, TimeSpan tolerance)
         => IsTrain

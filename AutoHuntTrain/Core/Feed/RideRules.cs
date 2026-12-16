@@ -43,6 +43,8 @@ internal static class RideRules
             return placement;
         }
 
+        if (announcement.IsTrain && announcement.PastTrainListingAt(DateTime.UtcNow)) return RideVerdict.TooLate;
+
         // World Visit within the current data center is supported. Data-center travel is not: S ranks are short-lived,
         // and a transfer logs the character out, losing the active one-off run unless it receives separate persistence.
         if (announcement.IsSRank && reachability == Reachability.CrossDataCenter)
@@ -109,7 +111,7 @@ internal static class RideRules
     // Only for a train in the player's region, whose reachability is known; the manual checks are not repeated.
     public static RideVerdict EvaluateAutoRules(in Announcement announcement, DateTime nowUtc, Reachability reachability)
     {
-        if (announcement.ManualOnly) return RideVerdict.AutoJoinOff;
+        if (announcement.ManualOnly || announcement.AutoJoinRetired) return RideVerdict.AutoJoinOff;
         var configuration = Plugin.Instance.Configuration;
         if (configuration.IsSnoozed(nowUtc))
         {
@@ -166,10 +168,7 @@ internal static class RideRules
         return true;
     }
 
-    // A data center transfer takes minutes plus a queue, so a train on another data center whose start, or the earlier
-    // end of its start window, is within the lead or past cannot be reached in time; and a train in progress has left
-    // its start zone. A start guessed from the post time counts from the post for the transfer, but is given the grace
-    // before it is late.
+    // Keep the cross-DC lead requirement even while a train is still listed.
     private static RideVerdict Timing(Configuration configuration, in Announcement announcement, DateTime nowUtc, Reachability reachability)
     {
         var earliestLead = announcement.EarliestStartAtUtc - nowUtc;
@@ -178,7 +177,7 @@ internal static class RideRules
             return RideVerdict.TooSoon;
         }
 
-        return announcement.InProgressAt(nowUtc) ? RideVerdict.TooLate : RideVerdict.Rideable;
+        return announcement.PastTrainListingAt(nowUtc) ? RideVerdict.TooLate : RideVerdict.Rideable;
     }
 
     public static bool IsAllowedDataCenter(in WorldInfo world)
@@ -210,7 +209,7 @@ internal static class RideRules
         RideVerdict.CrossDataCenterOff => "auto-join across data centers is off",
         RideVerdict.SRankCrossDataCenter => "S-Hunts can visit another world on this data center, but not another data center",
         RideVerdict.TooSoon => "it starts sooner than the lead time a data center transfer needs",
-        RideVerdict.TooLate => "it is already in progress",
+        RideVerdict.TooLate => "the announcement has expired",
         _ => "its world is unknown",
     };
 }

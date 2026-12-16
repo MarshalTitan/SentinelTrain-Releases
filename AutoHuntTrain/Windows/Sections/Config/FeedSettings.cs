@@ -39,6 +39,13 @@ internal static class FeedSettings
             SettingsControls.HeaderRow(Loc.T(L.Feed.DataCenters), "##aht_feed_datacenters_row");
             DrawDataCenterList(configuration);
 
+            var catchUp = configuration.UseSonarCatchUp;
+            if (SettingsControls.ToggleRow("Catch up with Sonar", "While waiting for the first conductor link, travel to the latest A-rank death map for this world and expansion. Requires Sonar A-rank death alerts.", "##sentinel_sonar_catchup", ref catchUp))
+            {
+                configuration.UseSonarCatchUp = catchUp;
+                configuration.SaveDebounced();
+            }
+
             var crossDataCenter = configuration.AllowCrossDataCenterRides;
             if (SettingsControls.ToggleRow(Loc.T(L.Feed.CrossDataCenter), Loc.T(L.Feed.CrossDataCenterHelp), "##aht_feed_crossdc", ref crossDataCenter))
             {

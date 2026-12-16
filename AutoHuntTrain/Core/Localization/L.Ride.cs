@@ -39,7 +39,7 @@ internal static partial class L
         public static readonly LocString LateJoin = new("ride.settings.lateJoin", "Late-join limit");
         public static readonly LocString LateJoinHelp = new("ride.settings.lateJoinHelp", "When a ride starts, the conductor's last flag is still followed if it is at most this old. An older flag is skipped and the ride waits for the next one.");
         public static readonly LocString IdleLimit = new("ride.settings.idle", "Wait for the first flag");
-        public static readonly LocString IdleLimitHelp = new("ride.settings.idleHelp", "How long the ride waits for the conductor's first flag. When none arrives in this time, the ride ends on its own.");
+        public static readonly LocString IdleLimitHelp = new("ride.settings.idleHelp", "How long a manual ride waits for the first flag. Auto-join searches until the listing expires. Listed train searches end 20 minutes after departure.");
         public static readonly LocString QuietEnd = new("ride.settings.quietEnd", "End after the conductor goes quiet");
         public static readonly LocString QuietEndHelp = new("ride.settings.quietEndHelp", "Once the ride has reached a flag, it ends on its own when no new flag from the conductor arrives for this long and no fight is going on.");
         public static readonly LocString EndOnPhrase = new("ride.settings.endOnPhrase", "End when the conductor says so");

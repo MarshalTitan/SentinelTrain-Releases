@@ -110,7 +110,7 @@ internal sealed partial class AutoHuntController
         var leaveParty = LeavePartyDue(ending);
         var standby = Plugin.Instance.Configuration.AfterRun == AfterRunAction.WaitInUldah;
         // Standby checks the live feed after party cleanup and again before the teleport.
-        var stays = !standby && StaysForNextTrain();
+        var stays = ending.Superseded || (!standby && StaysForNextTrain());
         var afterRun = stays ? null : AfterRunStepFor(ending);
         var wayHome = !standby && !stays && WayHomeDue();
         // A listing still coming down keeps the run until it is down, so auto-join cannot start the next ride over it.
@@ -179,6 +179,8 @@ internal sealed partial class AutoHuntController
     private AfterRunStep? AfterRunStepFor(AutoHuntSession ending)
     {
         var action = Plugin.Instance.Configuration.AfterRun;
+        if (ending.SearchExpired)
+            return action == AfterRunAction.WaitInUldah && ending.ArrivedAtTrain ? new AfterRunStep(action, false) : null;
         var sendCommands = PostRunCommandsDue(ending);
         if (action == AfterRunAction.StayLoggedIn && !sendCommands)
         {
@@ -279,32 +281,14 @@ internal sealed partial class AutoHuntController
         }
 
         var nowUtc = DateTime.UtcNow;
-        var feed = Plugin.Instance.Feed;
-        for (var index = 0; index < feed.Count; index++)
-        {
-            var announcement = feed[index];
-            // S ranks are manual one-off hunts. They must never make a completed run stay on another world waiting for
-            // train auto-join, even when their compatibility StartAtUtc falls inside the next-train window.
-            if (!announcement.IsTrain
-                || announcement.Id == lastRiddenAnnouncementId
-                || announcement.LeadAt(nowUtc) > NextTrainWindow)
-            {
-                continue;
-            }
+        if (ReadyNextTrain(nowUtc) is not { } next || next.LeadAt(nowUtc) > NextTrainWindow
+            || !RideRules.TryReachability(next.World, out var reachability)
+            || reachability is not (Reachability.SameWorld or Reachability.SameDataCenter)) return false;
 
-            if (RideRules.EvaluateNextTrain(announcement, nowUtc, out var reachability) != RideVerdict.Rideable
-                || reachability is not (Reachability.SameWorld or Reachability.SameDataCenter))
-            {
-                continue;
-            }
-
-            var group = ExpansionGroups.Name(announcement.Group);
-            Diag($"Staying for the {group} train on {announcement.World.Name}, starting in {announcement.LeadAt(nowUtc).TotalMinutes:F0} min; no way home and no after-run action, auto-join takes it.");
-            ECommons.DalamudServices.Svc.Chat.Print($"{AhtConstants.LogPrefix} Staying for the {group} train on {announcement.World.Name}.");
-            return true;
-        }
-
-        return false;
+        var group = ExpansionGroups.Name(next.Group);
+        Diag($"Staying for the newest {group} train on {next.World.Name}.");
+        ECommons.DalamudServices.Svc.Chat.Print($"{AhtConstants.LogPrefix} Staying for the {group} train on {next.World.Name}.");
+        return true;
     }
 
     // Idempotent through Recorded, so an explicit Stop and a finished task can both call it.

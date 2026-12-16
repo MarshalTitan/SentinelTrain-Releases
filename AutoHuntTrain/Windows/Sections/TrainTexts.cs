@@ -84,10 +84,9 @@ internal static class TrainTexts
         return cache.Set(key, Loc.Plural(L.Feed.ReportedAgo, minutes));
     }
 
-    // Both the button and the journey use the same in-progress and route checks.
+    // Use exactly the same world, timing and rank checks as the journey.
     public static bool CatchesUp(in Announcement announcement, DateTime nowUtc)
-        => announcement.CatchUpDueAt(nowUtc)
-            && TrainRoutes.TryFor(announcement, out _);
+        => Plugin.Instance.ARanks.TryLatest(announcement, nowUtc, 0, out _);
 
     public static string RideHint(in Announcement announcement, bool catchesUp)
         => Loc.T(

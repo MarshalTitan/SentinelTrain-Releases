@@ -62,6 +62,8 @@ internal sealed class TrainPage
         if (running)
         {
             RunningPanel.Draw(controller);
+            if (controller.QueuedTrain is { } next)
+                ImGui.TextWrapped($"Next train  ·  {next.World.Name}  ·  {ExpansionGroups.LocalName(next.Group)}");
             DrawReports(plugin);
             return;
         }

@@ -13,6 +13,22 @@ internal sealed class ARankMonitor : IDisposable
 {
     internal RideReports Reports { get; } = new();
     internal ARankReportLog Log { get; } = new();
+    private readonly TrainKillLog kills = new();
+
+    internal bool TryLatest(in Announcement plan, DateTime now, long after, out TrainKill kill)
+    {
+        kill = default;
+        if (!plan.IsTrain || !Plugin.Instance.Configuration.UseSonarCatchUp) return false;
+        var expansion = ExpansionGroups.ToExpansionKind(plan.Group);
+        if (!expansion.HasValue && plan.NamesTerritory)
+        {
+            expansion = Tasks.AutoRide.ExpansionOf(plan.TerritoryId);
+            if (expansion is not (ExpansionKind.ARR or ExpansionKind.HW or ExpansionKind.SB)) return false;
+        }
+
+        return kills.Latest(plan.World.Id, expansion, plan.EarliestStartAtUtc, plan.StartAtUtc, now, after, out kill);
+    }
+
     internal ARankMonitor() => Svc.Chat.ChatMessage += OnChat;
     public void Dispose() => Svc.Chat.ChatMessage -= OnChat;
 
@@ -56,6 +72,8 @@ internal sealed class ARankMonitor : IDisposable
         if (((ushort)chat.LogKind & 0x7F) != (ushort)XivChatType.Echo
             || chat.Sender.Payloads.Any(p => p is PlayerPayload) || !FlagListener.ValidMap(territory, link.Map.RowId)) return;
         var site = new RideSite(world.Id, territory, link.Map.RowId, instance ?? 0, link.RawX / 1000f, link.RawY / 1000f);
-        Reports.Add(site, rank, dead, DateTime.UtcNow);
+        var now = DateTime.UtcNow;
+        Reports.Add(site, rank, dead, now);
+        kills.Record(site, identified.NameId, identified.Expansion, rank, dead, now);
     }
 }

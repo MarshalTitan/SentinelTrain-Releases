@@ -44,7 +44,7 @@ internal sealed partial class AutoRide
         if ((!followingFlag || !ReferenceEquals(followedFlag.Review, flag.Review)) && !FreshForDeparture(flag)) return false;
         if (announcement is not { } plan) return true;
         if (plan.World.Id != flag.ObservedWorldId) return false;
-        if (catchingUp) return QualifiesWhileCatchingUp(flag);
+        if (!session.JoinedTrain && plan.PastTrainListingAt(DateTime.UtcNow)) return false;
         return flag.PostedAtUtc >= plan.EarliestStartAtUtc - PickWindowBeforeStart || plan.StartIsGuessed;
     }
 

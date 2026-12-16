@@ -20,7 +20,7 @@ namespace AutoHuntTrain.Core.Tasks;
 // Follows the conductor's flags: each one is a leg, the newest flag always wins unless it only repeats one already
 // known, and at every flag the zone's mark is fought for credit once someone has pulled it. A ride from an
 // announcement first travels to the train's start and, when the announcement named no conductor, uses train instructions and plausible
-// A-rank flags to identify the conductor; a train already in progress is caught up with along its route instead. The ride
+// A-rank flags to identify the conductor. A matching Sonar death can change the listening map. The ride
 // ends on Stop, once every mark of the expansion is credited, when the conductor says the train is over, or when no
 // flag comes: for the idle limit until the first flag is followed, for the quiet time once a mark is credited.
 internal sealed partial class AutoRide : AutoCommon
@@ -50,8 +50,6 @@ internal sealed partial class AutoRide : AutoCommon
     private const int HeldFlagMarkAbsentMs = 15_000;
     // A conductor flags the first mark a little before the announced start.
     private static readonly TimeSpan PickWindowBeforeStart = TimeSpan.FromMinutes(2);
-    // A train is over this long after its announced start, so a data center transfer still underway by then is abandoned.
-    private static readonly TimeSpan TrainDuration = TimeSpan.FromMinutes(45);
 
     private readonly AutoHuntSession session;
     private protected override AutoHuntSession? TagSession => session;
@@ -185,7 +183,7 @@ internal sealed partial class AutoRide : AutoCommon
             return;
         }
 
-        progress.SetStartTerritory(plan.TerritoryId);
+        progress.SetStartTerritory(session.SonarZone != 0 ? session.SonarZone : plan.TerritoryId);
         if (session.Conductor.IsSet)
         {
             SetConductor(session.Conductor, session.ConductorSource);
@@ -269,6 +267,7 @@ internal sealed partial class AutoRide : AutoCommon
             return true;
         }
 
+        if (!session.ResumeJourney && EndSearchIfDue(plan, recheckFeed: true)) return false;
         var resumed = session.ResumeJourney;
         session.ResumeJourney = false;
         progress.SetRidePhase(RidePhase.Journey);
@@ -279,18 +278,23 @@ internal sealed partial class AutoRide : AutoCommon
             return false;
         }
 
-        if (plan.CatchUpDueAt(DateTime.UtcNow))
-        {
-            if (TrainRoutes.TryFor(plan, out var route))
-            {
-                return await CatchUp(plan, route);
-            }
+        TakeGivenStart();
+        plan = announcement ?? plan;
+        if (EndSearchIfDue(plan, recheckFeed: true)) return false;
+        // Allow an inbound flag its normal correction window before choosing a listening map.
+        var reviewDeadline = Environment.TickCount64 + (RideSafety.ReviewSeconds + 1) * 1_000;
+        while (!hasPending && !conductorEnded && !CancelToken.IsCancellationRequested
+            && Environment.TickCount64 < reviewDeadline && listener.HasPendingReview(conductor) && !plan.PastTrainListingAt(DateTime.UtcNow))
+            await NextFrame(WaitPollFrames);
 
-            Diag($"Ride: the {group} train on {plan.World.Name} is in progress, but no route is known to catch up along, since a Centurio train without a start zone could run in any of three expansions; going to its start");
-        }
-        else if (plan.StartIsGuessed)
+        if (!hasPending && conductor.IsSet) PrimeFromRecentFlags();
+        var caughtUp = !hasPending && await TryCatchUpFromSonar(plan);
+        if (CancelToken.IsCancellationRequested || session.CompletedByStopCondition || EndSearchIfDue(plan)) return false;
+        if (caughtUp || hasPending || conductorEnded)
         {
-            Diag($"Ride: the post for the {group} train on {plan.World.Name} gave no start time, so the time since it says nothing of how far along its route the train is; going to its start and waiting there from at least {plan.LatestStartAtUtc:HH:mm}Z, {Announcement.GuessedStartGrace.TotalMinutes:F0} min after the post");
+            session.ArrivedAtTrain = true;
+            NoteStartReached(plan);
+            return true;
         }
 
         var journey = JourneyPlan.ToWorld(plan.World.Name, plan.AetheryteId, plan.TerritoryId, plan.NamesAetheryte ? plan.Instance : 0);
@@ -340,7 +344,7 @@ internal sealed partial class AutoRide : AutoCommon
         try
         {
             // The first flag is followed from wherever the character stands, so the start's zone is as good as its aetheryte.
-            outcome = await TravelToWorld(journey, resumed, plan.LatestStartAtUtc + TrainDuration, anywhereInZone: true);
+            outcome = await TravelToWorld(journey, resumed, plan.StartAtUtc + TrainOrder.Lifetime, anywhereInZone: true);
         }
         finally
         {
@@ -581,6 +585,19 @@ internal sealed partial class AutoRide : AutoCommon
                     continue;
                 }
 
+                if (announcement is { } search && !session.JoinedTrain && Environment.TickCount64 >= nextSearchPoll)
+                {
+                    nextSearchPoll = Environment.TickCount64 + 500;
+                    if (EndSearchIfDue(search)) return;
+                    if (await TryCatchUpFromSonar(search))
+                    {
+                        BeginWaiting();
+                        continue;
+                    }
+                    if (CancelToken.IsCancellationRequested || session.CompletedByStopCondition) return;
+                    if (hasPending || conductorEnded) continue;
+                }
+
                 if (IdleLimitReached())
                 {
                     EndOnSilence(IdleLimitMs());
@@ -605,6 +622,7 @@ internal sealed partial class AutoRide : AutoCommon
             }
 
             followedFlag = flag;
+            session.JoinedTrain = true;
             followingFlag = true;
             try
             {
@@ -858,7 +876,7 @@ internal sealed partial class AutoRide : AutoCommon
             && FlagListener.Listening(line.ChatType) && ConductorEvidence.IsInstruction(line.Text))
         {
             var now = DateTime.UtcNow;
-            if (catchingUp ? !catchUpListening : !InPickWindow(plan, now)) return;
+            if (!InPickWindow(plan, now)) return;
             evidence.Hear(line.SenderName, line.SenderWorldId, now, line.Text);
             var sender = new ConductorIdentity(line.SenderName, line.SenderWorldId);
             if (listener.TryLatestBy(sender, out var last) && now - last.PostedAtUtc <= TimeSpan.FromSeconds(25))
@@ -947,19 +965,19 @@ internal sealed partial class AutoRide : AutoCommon
         if (announcement is not { } plan || !InRide(post)
             || Inspect(post) is not (RideStop.FollowA or RideStop.AwaitEvidence))
             return false;
-        if (catchingUp)
+        if (!InPickWindow(plan, post.PostedAtUtc)) return false;
+        if (ExpansionOf(post.TerritoryId) is not { } expansion || ExpansionGroups.FromExpansionKind(expansion) != plan.Group)
+            return false;
+        if (session.SonarZone != 0)
         {
-            if (!QualifiesWhileCatchingUp(post)) return false;
-        }
-        else
-        {
-            if (!InPickWindow(plan, post.PostedAtUtc)) return false;
-            if (ExpansionOf(post.TerritoryId) is not { } expansion || ExpansionGroups.FromExpansionKind(expansion) != plan.Group)
-                return false;
-            if (plan.NamesTerritory && post.TerritoryId != plan.TerritoryId
-                && !evidence.HasStop(post.SenderName, post.SenderWorldId, post.PostedAtUtc))
+            // The next stop can be on another map. Confirm that the call itself was heard
+            // where we are listening, then require the usual independent speaker evidence.
+            if (post.ObservedTerritoryId != session.SonarZone || post.PostedAtUtc < session.SonarListeningSince)
                 return false;
         }
+        else if (plan.NamesTerritory && post.TerritoryId != plan.TerritoryId
+            && !evidence.HasStop(post.SenderName, post.SenderWorldId, post.PostedAtUtc))
+            return false;
 
         var nearest = SpawnDistance.Nearest(post.TerritoryId, HuntMarkRegistry.RankBit(HuntMarkRank.A), post.WorldX, post.WorldZ, out var spawn);
         var stop = new ConductorEvidence.Stop(post.TerritoryId, post.Instance, post.WorldX, post.WorldZ, spawn, post.PostedAtUtc);
@@ -1393,6 +1411,7 @@ internal sealed partial class AutoRide : AutoCommon
 
     private void ShowWaiting()
         => Status = atDetour ? holdStatus
+            : !session.JoinedTrain && session.SonarZone != 0 ? $"Sonar · listening for a conductor link in {StartZoneName()}"
             : conductor.IsSet ? $"Waiting for a flag from {Conductor.Describe(conductor)}"
             : $"Listening for conductor calls and A-rank flags in {StartZoneName()}";
 
@@ -1452,7 +1471,8 @@ internal sealed partial class AutoRide : AutoCommon
     // Counted from the last flag taken or the expected start, whichever is later, so a flag taken but not reached before
     // the start does not run the limit out early.
     private bool IdleLimitReached()
-        => progress.FlagsFollowed == 0 && Environment.TickCount64 - Math.Max(lastFlagAtMs, startClockMs) >= IdleLimitMs();
+        => (!session.AutomaticTrain || session.JoinedTrain) && progress.FlagsFollowed == 0
+        && Environment.TickCount64 - Math.Max(lastFlagAtMs, startClockMs) >= IdleLimitMs();
 
     private static long IdleLimitMs()
         => Math.Max(1, Plugin.Instance.Configuration.IdleLimitMinutes) * (long)TimeUnits.MillisecondsPerMinute;
@@ -1507,7 +1527,8 @@ internal sealed partial class AutoRide : AutoCommon
     }
 
     private string StartZoneName()
-        => announcement is { NamesTerritory: true } plan ? TerritoryNames.Of(plan.TerritoryId) : UnknownStartZone;
+        => session.SonarZone != 0 ? TerritoryNames.Of(session.SonarZone)
+            : announcement is { NamesTerritory: true } plan ? TerritoryNames.Of(plan.TerritoryId) : UnknownStartZone;
 
     private static string PullText(in ZoneMarkSighting mark) => mark.Pulled ? "already pulled" : "not pulled yet";
 

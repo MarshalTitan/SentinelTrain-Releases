@@ -1,240 +1,110 @@
 using AutoHuntTrain.Core.Feed;
 using AutoHuntTrain.Core.Ipc;
-using AutoHuntTrain.Core.Marks;
 using AutoHuntTrain.Core.Stats;
 using AutoHuntTrain.Core.Train;
 using AutoHuntTrain.Core.Travel;
+using Dalamud.Game.ClientState.Conditions;
 using ECommons.DalamudServices;
 using System.Numerics;
 using System.Threading.Tasks;
 
 namespace AutoHuntTrain.Core.Tasks;
 
-// A train already in progress has left its start zone, and Shout reaches only the zone it is posted in. So the ride
-// guesses from the time since the start how far along its usual route the train has got, teleports there and listens
-// for a flag; nothing heard moves it one zone on, until the route runs out or the train would have left the list.
 internal sealed partial class AutoRide
 {
-    private const int CatchUpListenMs = 60_000;
-    private const string CatchUpLabel = "catch-up";
+    private const string CatchUpLabel = "sonar-catch-up";
+    private long nextSearchPoll;
 
-    private bool catchingUp;
-    private bool catchUpListening;
-    private DateTime catchUpListenSinceUtc;
-    private TrainRoute catchUpRoute;
-
-    private async Task<bool> CatchUp(Announcement plan, TrainRoute route)
+    // A manual selection stays pinned. A new announcement can replace an automatic search only
+    // between journeys, before the first accepted conductor stop, and never during a detour or fight.
+    private bool EndSearchIfDue(Announcement plan, bool recheckFeed = false)
     {
-        catchingUp = true;
-        catchUpRoute = route;
-        try
+        if (session.JoinedTrain || hasPending || hasHeldFlag || followingFlag || atDetour) return false;
+        var now = DateTime.UtcNow;
+        var controller = Plugin.Instance.Controller;
+        if (session.AutomaticTrain && (recheckFeed || controller.QueuedTrain.HasValue)
+            && !Svc.Condition[ConditionFlag.InCombat] && !listener.HasPendingReview(conductor)
+            && controller.ReadyNextTrain(now) is { } next
+            && next.Order.CanReplace(plan.Order, session.AutomaticTrain, session.JoinedTrain, hasPending || hasHeldFlag))
         {
-            return await FollowRouteUntilHeard(plan, route);
+            session.Superseded = true;
+            Diag($"Ride: replacing the search on {plan.World.Name} with the newer train on {next.World.Name}.");
         }
-        finally
+        else if (plan.PastTrainListingAt(now))
         {
-            catchingUp = false;
-            catchUpListening = false;
-            progress.SetCatchUp(0, 0, 0, listening: false);
+            session.SearchExpired = true;
+            Diag($"Ride: the listing on {plan.World.Name} expired before a conductor link was received.");
         }
-    }
+        else return false;
 
-    private async Task<bool> FollowRouteUntilHeard(Announcement plan, TrainRoute route)
-    {
-        var elapsed = DateTime.UtcNow - plan.LatestStartAtUtc;
-        var ahead = plan.StartIsGuessed ? 0 : FirstCatchUpStep(elapsed, route);
-        var zone = TerritoryNames.Of(route.ZoneAt(ahead));
-        var timing = plan.StartIsGuessed ? "The announcement gave no departure time." : $"The train started {elapsed.TotalMinutes:F0} minutes ago.";
-        progress.SetRidePhase(RidePhase.CatchingUp);
-        Diag($"Ride: catching up to the {ExpansionGroups.Name(plan.Group)} train on {plan.World.Name}. {timing} Searching from {zone} (stop {ahead + 1}/{route.Length}) along {RouteText(route)}.");
-        Svc.Chat.Print($"{AhtConstants.LogPrefix} {timing} Catching up from {zone}.");
-        for (var step = ahead; step < route.Length; step++)
-        {
-            if (CancelToken.IsCancellationRequested)
-            {
-                return false;
-            }
-
-            if (conductorEnded)
-            {
-                EndOnConductorPhrase();
-                return false;
-            }
-
-            if (PastListing(plan))
-            {
-                EndCatchUp("the train announcement has expired");
-                return false;
-            }
-
-            var territoryId = route.ZoneAt(step);
-            if (!TryCatchUpDestination(territoryId, out var destination))
-            {
-                Diag($"{CatchUpLabel}: no attuned aetheryte leads into {TerritoryNames.Of(territoryId)}; stepping on to the next zone");
-                continue;
-            }
-
-            if (!await TeleportForCatchUp(territoryId, destination, step, route.Length))
-            {
-                continue;
-            }
-
-            if (await ListenForTrain(plan, territoryId, step, route.Length))
-            {
-                session.ArrivedAtTrain = true;
-                lastFlagAtMs = Environment.TickCount64;
-                Diag($"Ride: caught up with the train in {TerritoryNames.Of(territoryId)}, following {Conductor.Describe(conductor)} ({ConditionTag()})");
-                return true;
-            }
-        }
-
-        if (conductorEnded)
-        {
-            EndOnConductorPhrase();
-        }
-        else if (!CancelToken.IsCancellationRequested)
-        {
-            EndCatchUp($"no flag was heard in any zone up to the end of the {route.Expansion.ShortName()} route");
-        }
-
-        return false;
-    }
-
-    // Conductors often set off a little late, so a train only just in progress is looked for in its start zone first,
-    // until one zone's time past the point it counts as in progress.
-    private static int FirstCatchUpStep(TimeSpan elapsed, in TrainRoute route)
-    {
-        var minutes = elapsed.TotalMinutes;
-        if (minutes <= Announcement.InProgressAfter.TotalMinutes + route.MinutesPerZone)
-        {
-            return 0;
-        }
-
-        return Math.Min((int)Math.Floor(minutes / route.MinutesPerZone), route.Length - 1);
-    }
-
-    // A zone owning no aetheryte is entered through its gateway, which has to be attuned instead. Elsewhere the zone's
-    // centre is aimed at, so the teleport lands at the attuned aetheryte best placed for wherever the next flag goes up,
-    // with the known traps counted.
-    private static bool TryCatchUpDestination(uint territoryId, out Vector3 destination)
-    {
-        destination = Vector3.Zero;
-        if (Svc.ClientState.TerritoryType == territoryId)
-        {
-            return true;
-        }
-
-        if (ZoneAetherytes.TryFindGateway(territoryId, out var gateway))
-        {
-            return ZoneAetherytes.IsAttuned(gateway.AetheryteId);
-        }
-
-        return ZoneAetherytes.TryFindNearest(territoryId, destination, out _);
-    }
-
-    private async Task<bool> TeleportForCatchUp(uint territoryId, Vector3 destination, int step, int stops)
-    {
-        var zoneName = TerritoryNames.Of(territoryId);
-        progress.SetCatchUp(territoryId, step + 1, stops, listening: false);
-        var reached = false;
-        await RunWithStatusPinned(
-            $"Catching up: teleporting to {zoneName} ({step + 1} of {stops})",
-            async () =>
-            {
-                var label = $"{CatchUpLabel}-{step + 1}";
-                if (await HumanDelayBeforeTeleport(territoryId, label))
-                {
-                    reached = await TeleportToTerritory(territoryId, destination, label, ZoneTeleportWatchdogMs);
-                }
-            });
-        if (!reached && !CancelToken.IsCancellationRequested)
-        {
-            Warn($"{CatchUpLabel}: could not reach {zoneName} (still in territory {Svc.ClientState.TerritoryType}); stepping on to the next zone");
-        }
-
-        return reached;
-    }
-
-    // Only a reviewed flag from the pinned or corroborated conductor ends catch-up.
-    private async Task<bool> ListenForTrain(Announcement plan, uint territoryId, int step, int stops)
-    {
-        var zoneName = TerritoryNames.Of(territoryId);
-        NoteInstanceLimit(zoneName);
-        catchUpListenSinceUtc = DateTime.UtcNow;
-        catchUpListening = true;
-        progress.SetCatchUp(territoryId, step + 1, stops, listening: true);
-        Status = $"Catching up: listening in {zoneName} ({step + 1} of {stops})";
-        Diag($"{CatchUpLabel}: listening in {zoneName} ({step + 1} of {stops}) for up to {CatchUpListenMs / TimeUnits.MillisecondsPerSecond}s ({ConditionTag()})");
-        var deadline = Environment.TickCount64 + CatchUpListenMs;
-        try
-        {
-            while (!CancelToken.IsCancellationRequested && !conductorEnded)
-            {
-                if (hasPending)
-                {
-                    if (!StillOurs(pending) || Inspect(pending) == RideStop.Reject)
-                    {
-                        hasPending = false;
-                        continue;
-                    }
-                    return true;
-                }
-
-                if (Environment.TickCount64 >= deadline || PastListing(plan))
-                {
-                    Diag($"{CatchUpLabel}: no flag heard in {zoneName}");
-                    return false;
-                }
-
-                await NextFrame(WaitPollFrames);
-            }
-
-            return false;
-        }
-        finally
-        {
-            catchUpListening = false;
-        }
-    }
-
-    // Instances are not switched while catching up: the train could be in any of them and a minute is too short to try each.
-    private void NoteInstanceLimit(string zoneName)
-    {
-        var lifestream = LifestreamIPC.Instance;
-        var count = lifestream.NumberOfInstances();
-        if (count == 0)
-        {
-            return;
-        }
-
-        Diag($"{CatchUpLabel}: {zoneName} has {count} instances; listening only in instance {lifestream.CurrentInstance()}, where the teleport landed, so a train in another one is not heard");
-    }
-
-    private bool QualifiesWhileCatchingUp(in FlagPost post)
-        => catchUpListening
-        && post.PostedAtUtc >= catchUpListenSinceUtc
-        && catchUpRoute.Contains(post.TerritoryId);
-
-    private static bool PastListing(in Announcement plan)
-        => plan.PastTrainListingAt(DateTime.UtcNow);
-
-    private void EndCatchUp(string reason)
-    {
         session.Outcome = RideOutcome.Abandoned;
         session.CompletedByStopCondition = true;
-        Status = "Ride ended";
-        Warn($"Ride: could not find the train while catching up: {reason}; the ride ends");
-        Svc.Chat.PrintError($"{AhtConstants.LogPrefix} Could not find the train; it may have taken another route or finished.");
+        return true;
     }
 
-    private static string RouteText(in TrainRoute route)
+    private bool CanUseSonar(in Announcement plan)
+        => !CancelToken.IsCancellationRequested && !session.JoinedTrain && !session.CompletedByStopCondition
+        && !conductorEnded && !hasPending && !hasHeldFlag && !hasInstanceRequest && !followingFlag && !atDetour
+        && Svc.ClientState.IsLoggedIn && Svc.PlayerState.CurrentWorld.RowId == plan.World.Id
+        && !Svc.Condition[ConditionFlag.InCombat] && !Svc.Condition[ConditionFlag.BetweenAreas]
+        && !Svc.Condition[ConditionFlag.BetweenAreas51] && !listener.HasPendingReview(conductor);
+
+    // Read the latest matching death again just before travelling. Changes while in transit
+    // are picked up on the next pass. Only a conductor link can create a ride leg.
+    private async Task<bool> TryCatchUpFromSonar(Announcement plan)
     {
-        var names = new string[route.Length];
-        for (var step = 0; step < route.Length; step++)
+        var sonar = Plugin.Instance.ARanks;
+        if (!CanUseSonar(plan) || !sonar.TryLatest(plan, DateTime.UtcNow, session.LastSonarKill, out var kill))
+            return false;
+
+        await HoldWhileTyping("Sonar catch-up");
+        if (!CanUseSonar(plan) || !await HumanDelayBeforeTeleport(kill.Zone, CatchUpLabel)) return false;
+        TakeGivenStart();
+        plan = announcement ?? plan;
+        if (!CanUseSonar(plan) || EndSearchIfDue(plan, recheckFeed: true)
+            || !sonar.TryLatest(plan, DateTime.UtcNow, session.LastSonarKill, out kill)) return false;
+
+        var zone = TerritoryNames.Of(kill.Zone);
+        var here = Svc.ClientState.TerritoryType;
+        var lifestream = LifestreamIPC.Instance;
+        var travel = kill.NeedsTravel(here, here == kill.Zone ? lifestream.CurrentInstance() : 0);
+        Diag($"Ride: latest Sonar A-rank death on {plan.World.Name} in {zone}, received {kill.Received:HH:mm:ss} UTC.");
+        var reached = here == kill.Zone;
+        if (travel)
         {
-            names[step] = TerritoryNames.Of(route.ZoneAt(step));
+            progress.SetRidePhase(RidePhase.CatchingUp);
+            progress.SetCatchUp(kill.Zone, 0, 0, listening: false);
+            if (!reached)
+            {
+                Status = $"Sonar · travelling to {zone}";
+                reached = await TeleportToTerritory(kill.Zone, Vector3.Zero, CatchUpLabel, ZoneTeleportWatchdogMs);
+            }
+            if (reached && kill.Instance > 0 && CanUseSonar(plan) && !plan.PastTrainListingAt(DateTime.UtcNow)
+                && !sonar.TryLatest(plan, DateTime.UtcNow, kill.Sequence, out _)
+                && lifestream.CurrentInstance() > 0 && lifestream.CurrentInstance() != kill.Instance)
+            {
+                if (!await SwitchToInstance(kill.Instance, CatchUpLabel))
+                    Warn($"Ride: could not switch to instance {kill.Instance} in {zone}. Listening in the current instance.");
+            }
+            progress.SetCatchUp(0, 0, 0, listening: false);
         }
 
-        return string.Join(", ", names);
+        if (CancelToken.IsCancellationRequested) return false;
+        // A failed or unattuned destination must not cause a retry every frame.
+        session.LastSonarKill = kill.Sequence;
+        if (!reached || Svc.ClientState.TerritoryType != kill.Zone || Svc.PlayerState.CurrentWorld.RowId != plan.World.Id)
+        {
+            Warn($"Ride: could not reach the Sonar report in {zone}. Waiting for another report or conductor link.");
+            if (session.ArrivedAtTrain) BeginWaiting();
+            else progress.SetRidePhase(RidePhase.Journey);
+            return false;
+        }
+
+        if (session.SonarZone != kill.Zone || travel) session.SonarListeningSince = DateTime.UtcNow;
+        session.SonarZone = kill.Zone;
+        progress.SetStartTerritory(kill.Zone);
+        lastFlagAtMs = Environment.TickCount64;
+        Diag($"Ride: listening for a verified conductor flag in {zone} on {plan.World.Name}.");
+        return true;
     }
 }

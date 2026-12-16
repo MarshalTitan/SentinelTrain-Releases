@@ -1,4 +1,5 @@
 using AutoHuntTrain.Core.Feed;
+using AutoHuntTrain.Core.Train;
 
 namespace AutoHuntTrain.Core.Tasks;
 
@@ -11,7 +12,8 @@ internal sealed partial class AutoHuntController
     private readonly int[] takenAnnouncementIds = new int[FeedListener.Capacity];
 
     private long nextFeedEvaluationAtMs;
-    private int lastRiddenAnnouncementId;
+    private readonly TrainQueue trainQueue = new();
+    internal Announcement? QueuedTrain { get; private set; }
     private int autoRideRefusedId;
     private int nextTakenSlot;
     private int autoRideHoldBelowId;
@@ -56,80 +58,86 @@ internal sealed partial class AutoHuntController
         return false;
     }
 
-    // Once a second while any expansion's auto-join is on, nothing runs and no Party Finder listing is still coming down:
-    // the soonest announced train that passes every rule is ridden. A train already taken, one whose start was refused,
-    // and anything announced before the player's last Stop are left alone. Nothing here allocates unless a ride starts.
+    // Keep a single next train even while a ride owns the controller. Only dispatch once travel is safe.
     private void TickAutoRide(long now)
     {
-        if (now < nextFeedEvaluationAtMs)
-        {
-            return;
-        }
-
+        if (now < nextFeedEvaluationAtMs) return;
         nextFeedEvaluationAtMs = now + FeedEvaluationIntervalMs;
-        var configuration = Plugin.Instance.Configuration;
-        if (!configuration.IsAutoJoinActive()
-            || Plugin.Instance.ConductorBoard.Active || SpendingBreak || Settling
-            || Running
-            || !ECommons.DalamudServices.Svc.ClientState.IsLoggedIn
-            || Plugin.Instance.PartyFinderListing.Busy)
-        {
-            return;
-        }
-
         var nowUtc = DateTime.UtcNow;
-        if (configuration.IsSnoozed(nowUtc))
-        {
-            return;
-        }
+        var configuration = Plugin.Instance.Configuration;
+        QueuedTrain = null;
+        if (!configuration.IsAutoJoinActive() || configuration.IsSnoozed(nowUtc)
+            || !ECommons.DalamudServices.Svc.ClientState.IsLoggedIn) return;
 
-        if (FindAutoRide(nowUtc, forStandby: false) is { } next)
+        QueuedTrain = NewestTrain(nowUtc);
+        if (Running || Plugin.Instance.ConductorBoard.Active || SpendingBreak || Settling
+            || Plugin.Instance.PartyFinderListing.Busy) return;
+
+        if (QueuedTrain is { } next)
         {
-            Diag($"Auto-join: the {ExpansionGroups.Name(next.Group)} train on {next.World.Name} starts in {next.LeadAt(nowUtc).TotalMinutes:F0} min and passes every rule; riding it.");
-            if (!StartRide(next))
+            if (RideRules.EvaluateAuto(next, nowUtc, out _) != RideVerdict.Rideable) return;
+            Diag($"Auto-join selected the latest {ExpansionGroups.Name(next.Group)} announcement on {next.World.Name}.");
+            if (!StartRide(next, automatic: true))
             {
                 autoRideRefusedId = next.Id;
+                Plugin.Instance.Feed.RetireTrains(next, includeSelected: true);
             }
+            QueuedTrain = null;
+            return;
         }
+
+        // A separately enabled S hunt is never a train or a reason to skip standby.
+        if (!configuration.AutoJoinSRanks) return;
+        var feed = Plugin.Instance.Feed;
+        for (var i = 0; i < feed.Count; i++)
+        {
+            var report = feed[i];
+            if (!report.IsSRank || AutoJoinSkips(report.Id)
+                || RideRules.EvaluateAuto(report, nowUtc, out _) != RideVerdict.Rideable) continue;
+            if (!StartSRank(report)) autoRideRefusedId = report.Id;
+            return;
+        }
+    }
+
+    private Announcement? NewestTrain(DateTime nowUtc)
+    {
+        var feed = Plugin.Instance.Feed;
+        Announcement? selected = null;
+        for (var index = 0; index < feed.Count; index++)
+        {
+            var item = feed[index];
+            if (!item.IsTrain) continue;
+            if (item.AutoJoinRetired)
+            {
+                if (trainQueue.Consider(item.Order)) selected = null;
+                continue;
+            }
+
+            if (AutoJoinSkips(item.Id) || item.World.Id == 0
+                || !RideRules.TryReachability(item.World, out var reachability) || reachability == Reachability.OutOfRegion
+                || RideRules.EvaluateAutoRules(item, nowUtc, reachability) != RideVerdict.Rideable
+                || !trainQueue.Consider(item.Order)) continue;
+            selected = item;
+        }
+        if (selected is { } winner) feed.RetireTrains(winner, includeSelected: false);
+        return selected;
+    }
+
+    internal Announcement? ReadyNextTrain(DateTime nowUtc)
+    {
+        if (!Plugin.Instance.Configuration.IsAutoJoinActive() || NewestTrain(nowUtc) is not { } next
+            || RideRules.EvaluateNextTrain(next, nowUtc, out _) != RideVerdict.Rideable) return null;
+        return next;
     }
 
     internal bool HasTrainBeforeStandby()
     {
-        if (!Plugin.Instance.Configuration.IsAutoJoinActive() || FindAutoRide(DateTime.UtcNow, forStandby: true) is not { } next)
+        if (ReadyNextTrain(DateTime.UtcNow) is not { } next)
         {
             return false;
         }
 
         Diag($"Skipping Ul'dah standby for the next eligible train on {next.World.Name}.");
         return true;
-    }
-
-    private Announcement? FindAutoRide(DateTime nowUtc, bool forStandby)
-    {
-        var feed = Plugin.Instance.Feed;
-        for (var index = 0; index < feed.Count; index++)
-        {
-            var announcement = feed[index];
-            // Only a train can preempt standby. The ordinary auto-join loop also honors the separate S-rank opt-in.
-            if (announcement.IsSRank && (forStandby || !Plugin.Instance.Configuration.AutoJoinSRanks))
-            {
-                continue;
-            }
-
-            if (AutoJoinSkips(announcement.Id))
-            {
-                continue;
-            }
-
-            var verdict = forStandby
-                ? RideRules.EvaluateNextTrain(announcement, nowUtc, out _)
-                : RideRules.EvaluateAuto(announcement, nowUtc, out _);
-            if (verdict == RideVerdict.Rideable)
-            {
-                return announcement;
-            }
-        }
-
-        return null;
     }
 }

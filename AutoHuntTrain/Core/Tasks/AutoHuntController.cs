@@ -105,9 +105,9 @@ internal sealed partial class AutoHuntController
     // A ride from the feed: the journey to the train's start, then the follow loop. Only what makes a ride impossible
     // refuses it here, whether the player clicked or auto-join chose; the list a button was clicked on can be seconds
     // old, so it is checked once more.
-    public bool StartRide(Announcement announcement)
+    public bool StartRide(Announcement announcement, bool automatic = false)
     {
-        if (!CanAcquireRide()) return false;
+        if (!announcement.IsTrain || !CanAcquireRide()) return false;
         var group = ExpansionGroups.Name(announcement.Group);
         var world = announcement.World;
         if (Running)
@@ -129,9 +129,11 @@ internal sealed partial class AutoHuntController
             return false;
         }
 
-        RideAnnouncement(announcement, NewRideSession(announcement), "riding");
-        var travel = announcement.CatchUpDueAt(DateTime.UtcNow) && TrainRoutes.TryFor(announcement, out _)
-            ? $"it is already in progress, so the ride catches up with it once on {world.Name}"
+        var ride = NewRideSession(announcement);
+        ride.AutomaticTrain = automatic;
+        RideAnnouncement(announcement, ride, "riding");
+        var travel = Plugin.Instance.ARanks.TryLatest(announcement, DateTime.UtcNow, 0, out var kill)
+            ? $"catching up in {TerritoryNames.Of(kill.Zone)} from the latest Sonar A-rank death"
             : $"travelling to {StartText(announcement)}";
         RideChat.PrintStart($"{AhtConstants.LogPrefix} Riding the {group} train on {world.Name}; {travel}.");
         return true;
@@ -162,6 +164,7 @@ internal sealed partial class AutoHuntController
         var resumed = NewRideSession(announcement);
         resumed.Restore(pending.SessionStartedAtUtc, pending.MarksCredited);
         resumed.ArrivedAtTrain = pending.ArrivedAtTrain;
+        resumed.AutomaticTrain = pending.AutomaticTrain;
         resumed.ExpectedMarkCount = Math.Clamp(pending.ExpectedMarkCount, 0, 200);
         resumed.CombinedTrain = pending.CombinedTrain;
         resumed.CrossedDataCenter = true;
@@ -187,7 +190,12 @@ internal sealed partial class AutoHuntController
     private void RideAnnouncement(Announcement announcement, AutoHuntSession newSession, string verb)
     {
         var world = announcement.World;
-        lastRiddenAnnouncementId = announcement.Id;
+        if (announcement.Id != 0)
+        {
+            trainQueue.Consider(announcement.Order);
+            Plugin.Instance.Feed.RetireTrains(announcement, includeSelected: true);
+            if (QueuedTrain is { } next && !next.Order.NewerThan(announcement.Order)) QueuedTrain = null;
+        }
         RememberTaken(announcement.Id);
         BeginRun(newSession, owning => new AutoRide(owning, progress, Plugin.Instance.Flags, announcement), $"{verb} the {ExpansionGroups.Name(announcement.Group)} train on {world.Name} ({world.DataCenterName}) starting {announcement.StartAtUtc:HH:mm}Z");
     }

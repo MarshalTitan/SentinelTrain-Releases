@@ -108,6 +108,22 @@ internal sealed class FeedListener : IDisposable
 
     public int Count => count;
 
+    // Leave the cards available for a deliberate manual Ride. Persist the decision with each card
+    // so a plugin reload or data-center transfer cannot turn a skipped train back into a queue.
+    internal void RetireTrains(in Announcement selected, bool includeSelected)
+    {
+        for (var i = 0; i < count; i++)
+        {
+            var other = items[i];
+            if (!other.IsTrain || other.AutoJoinRetired) continue;
+            if (selected.Order.NewerThan(other.Order) || (includeSelected && other.Id == selected.Id))
+            {
+                items[i] = other with { AutoJoinRetired = true };
+                version++;
+            }
+        }
+    }
+
     private void AcceptSonar(HuntAlertMessage message)
     {
         var now = DateTime.UtcNow;

@@ -165,6 +165,9 @@ internal static class ReadyState
             return line;
         }
 
+        if (progress.CatchUpStops == 0)
+            return catchUpLine.Set(key, $"Sonar · travelling to {TerritoryNames.Of(territoryId)}");
+
         var text = progress.CatchUpListening ? L.Ride.CatchUpListening : L.Ride.CatchUpTeleporting;
         return catchUpLine.Set(key, Loc.T(text, TerritoryNames.Of(territoryId), NumberText.Of(progress.CatchUpStop), NumberText.Of(progress.CatchUpStops)));
     }

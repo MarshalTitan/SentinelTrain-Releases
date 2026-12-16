@@ -80,6 +80,7 @@ internal sealed class StoredAnnouncement
     public uint? CreatureNameId { get; set; }
     public bool CombinedTrain { get; set; }
     public bool ManualOnly { get; set; }
+    public bool AutoJoinRetired { get; set; }
 
     // Added with start windows and guessed starts; an older record rebuilds with the start it was saved with, taken as given.
     public StartSource StartSource { get; set; }
@@ -104,6 +105,7 @@ internal sealed class StoredAnnouncement
         CreatureNameId = announcement.CreatureNameId,
         CombinedTrain = announcement.CombinedTrain,
         ManualOnly = announcement.ManualOnly,
+        AutoJoinRetired = announcement.AutoJoinRetired,
         StartSource = announcement.StartSource,
         EarliestStartAtUtc = announcement.NamesStartWindow ? announcement.EarliestStartAtUtc : null,
     };
@@ -146,6 +148,7 @@ internal sealed class StoredAnnouncement
             CreatureNameId = CreatureNameId,
             CombinedTrain = CombinedTrain,
             ManualOnly = ManualOnly,
+            AutoJoinRetired = AutoJoinRetired,
             StartSource = StartSource,
             EarliestStartAtUtc = EarliestStartAtUtc is { } earliest ? DateTime.SpecifyKind(earliest, DateTimeKind.Utc) : default,
         };

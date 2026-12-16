@@ -1,5 +1,5 @@
-Train rides now check speaker identity, hold links for three seconds for corrections and validate each stop within eight yalms of a known spawn. Check **Train → A and S rank spawn locations** for the zone list.
+Auto-join now keeps the **newest eligible train**. A newer post replaces an automatic search until the first verified conductor link. A ride already following a conductor continues, and a manual **Ride** stays on the selected train. Listings expire 20 minutes after departure, or after the post when no time was given.
 
-**Confirm A ranks at shared spawns** is on by default. A conductor's A call, a matching recent Sonar Echo report or a local sighting can confirm an A. S detours stop at the aetheryte. Party teleports require a verified destination.
+**Settings → Feed → Catch up with Sonar** is on by default. Enable Sonar A-rank death messages in Echo. Sentinel travels to the announced start unless a matching A-rank death has been reported on that world and expansion since departure. Until a verified conductor link arrives, newer matching deaths can change the listening map.
 
-The rider waits for a live local A rank at 95% HP or lower. Warriors and Marauders open with one accepted Tomahawk request. BossMod handles dodging. Enable **Use full rotation after the initial ranged request** for a full rotation after the opener.
+A report never sends the rider to kill coordinates or starts combat. Sonar provides a receipt time and cannot identify the train that killed the mark.

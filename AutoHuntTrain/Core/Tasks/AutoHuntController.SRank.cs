@@ -68,7 +68,6 @@ internal sealed partial class AutoHuntController
             return RefuseSRank(announcement, creature, "the alert names no known territory");
         }
 
-        lastRiddenAnnouncementId = announcement.Id;
         RememberTaken(announcement.Id);
         BeginRun(
             NewRideSession(announcement),

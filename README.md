@@ -5,6 +5,16 @@ Sentinel Train is an independent Dalamud API 15 hunt-train plugin maintained by 
 Based on Auto Hunt Train by XeldarAlz  
 https://gitlab.com/grindless/ffxiv-autohunttrain
 
+## Newest train and Sonar catch-up in 0.1.0.8
+
+Auto-join keeps the most recently posted train that passes the expansion, world and travel rules. An announcement from three minutes ago takes priority over one from twelve minutes ago, even if the older train departs later. Duplicate updates to a listing retain its original posting time. Superseded listings remain available for a deliberate **Ride** click. Searches end 20 minutes after the announced departure, or after the post when no departure was given. The cross-data-center minimum lead time still applies.
+
+While searching automatically, a newer eligible post takes over at a safe break in travel. Once a conductor link is accepted, that ride continues and the newest eligible announcement is shown as **Next train**. Manual rides keep the selected train. The manual first-flag timeout can end a search sooner.
+
+**Settings → Feed → Catch up with Sonar** defaults to on. Enable A-rank death messages in Sonar with in-game chat output set to Echo. The rider uses the announced start unless a matching death was received since the earliest departure on the same world and expansion. If neither a start nor a death is available, the rider listens on the destination world. Until the first verified conductor stop, newer matching deaths can move the search to another map. Repeated reports do not refresh a kill. A different instance is used only when explicitly reported and the current instance is known.
+
+Only reports received while the plugin is running are available. The regional report history may include other output channels. A death can belong to an unrelated party, and Sonar chat supplies neither a server kill time nor a train identifier. Catch-up uses only the map and optional instance. Spawn checks, conductor verification, S-rank holds and combat checks still apply.
+
 ## Rider safeguards in 0.1.0.7
 
 **Train → A and S rank spawn locations** lists the bundled Hunt Helper points for 47 zones. The list shows possible spawn sites. A listed coordinate does not establish that a particular enemy is alive. The rider compares the original map payload in world X/Z against the nearest point for each rank using an eight-yalm radius.
@@ -18,7 +28,7 @@ https://gitlab.com/grindless/ffxiv-autohunttrain
 
 ## Changes in 0.1.0.3
 
-Click **Ride** on a listed train to travel to its world and catch up. Ride and movement tasks now resume on the game thread after waiting for a frame. For a train already marked in progress, a known departure time guides the route estimate. If the post omitted the departure time, the rider starts listening from the first zone on the known route and checks subsequent zones while the listing is current.
+Click **Ride** on a listed train to travel to its world and catch up. Ride and movement tasks now resume on the game thread after waiting for a frame. Version 0.1.0.8 replaces the estimated route with Sonar map updates.
 
 If another workflow blocks a start, the chat message and ride log identify the blocker.
 
@@ -38,7 +48,7 @@ On arrival the rider prioritizes the sighted mark over incidental aggro. It chec
 
 The fork has its own settings, commands, icon and combat preset, a Sentinel Modern theme, and optional Hub health and diagnostics. The Train page lists recent regional A-rank death notifications delivered by Sonar, including during a ride. The timestamp records when the client received a report. The in-game chat notification supplies neither a server kill time nor proof of a particular train’s progress.
 
-The task scheduler and movement adapter are independently implemented. Travel uses vnavmesh, Lifestream and the existing train controller. BossMod or a compatible fork provides combat, HuntAlerts supplies train announcements, and Sonar supplies optional reports. Run a single hunt controller at a time. The queue and automatic mid-train catch-up are planned work.
+The task scheduler and movement adapter are independently implemented. Travel uses vnavmesh, Lifestream and the existing train controller. BossMod or a compatible fork provides combat, HuntAlerts supplies train announcements, and Sonar supplies optional reports. Run a single hunt controller at a time.
 
 The complete corresponding release source and build instructions accompany published builds. The original baseline is available at [GitLab commit d1cc04c](https://gitlab.com/grindless/ffxiv-autohunttrain/-/commit/d1cc04ccbd7e3233443e26695e079d3b7eeb7551). See [license](LICENSE.md), [attribution](NOTICE), [naming policy](TRADEMARK.md) and [third-party notices](THIRD-PARTY-NOTICES.md).
 

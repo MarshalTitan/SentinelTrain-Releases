@@ -27,6 +27,9 @@ public readonly record struct PendingRide(
     bool ArrivedAtTrain,
     DateTime SavedAtUtc)
 {
+    public bool AutomaticTrain { get; init; }
+    public DateTime PostedAtUtc { get; init; }
+    public DateTime ReceivedAtUtc { get; init; }
     public bool CombinedTrain { get; init; }
     public int ExpectedMarkCount { get; init; }
     internal static PendingRide From(in Announcement announcement, AutoHuntSession session)
@@ -49,7 +52,14 @@ public readonly record struct PendingRide(
             session.StartedAt,
             session.MarksCredited,
             session.ArrivedAtTrain,
-            DateTime.UtcNow) { CombinedTrain = session.CombinedTrain, ExpectedMarkCount = session.ExpectedMarkCount ?? 0 };
+            DateTime.UtcNow)
+        {
+            CombinedTrain = session.CombinedTrain,
+            ExpectedMarkCount = session.ExpectedMarkCount ?? 0,
+            AutomaticTrain = session.AutomaticTrain,
+            PostedAtUtc = announcement.PostedAtUtc,
+            ReceivedAtUtc = announcement.ReceivedAtUtc,
+        };
     }
 
     // Id 0 is never handed out by the feed, so the rebuilt train cannot shadow a listed one.
@@ -63,7 +73,8 @@ public readonly record struct PendingRide(
 
         Vector2? coordinates = MapX is { } x && MapY is { } y ? new Vector2(x, y) : null;
         var conductor = new ConductorIdentity(ConductorName ?? string.Empty, ConductorWorldId);
-        announcement = new Announcement(0, SavedAtUtc, SavedAtUtc, world, Group, StartAtUtc, AetheryteId, TerritoryId, Instance, coordinates, conductor, string.Empty)
+        announcement = new Announcement(0, ReceivedAtUtc == default ? SavedAtUtc : ReceivedAtUtc,
+            PostedAtUtc == default ? SavedAtUtc : PostedAtUtc, world, Group, StartAtUtc, AetheryteId, TerritoryId, Instance, coordinates, conductor, string.Empty)
         {
             StartSource = StartSource,
             CombinedTrain = CombinedTrain,

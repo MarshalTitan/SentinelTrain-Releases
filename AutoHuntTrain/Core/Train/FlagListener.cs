@@ -30,6 +30,7 @@ public readonly record struct FlagPost(
     internal LinkReview? Review { get; init; }
     internal RideSite Site => new(ObservedWorldId, TerritoryId, MapId, Instance, WorldX, WorldZ);
     public uint ObservedWorldId { get; init; }
+    internal uint ObservedTerritoryId { get; init; }
 
     // Conductors post each flag twice within a moment, in Shout and in Yell for one, and again minutes later for
     // latecomers or by mistake (issue #10); a copy lands within half a map unit of the first. The ride only compares a
@@ -197,11 +198,21 @@ internal sealed class FlagListener : IDisposable
             now, name, worldId, chatType,
             territoryId, link.Map.RowId,
             link.RawX / RawCoordinateScale, link.RawY / RawCoordinateScale,
-            link.XCoord, link.YCoord, instance, fromLink, text) { ObservedWorldId = world, Review = review };
+            link.XCoord, link.YCoord, instance, fromLink, text) { ObservedWorldId = world, ObservedTerritoryId = Svc.ClientState.TerritoryType, Review = review };
         if (reviewing.Count == 0) Svc.Framework.Update += PublishReviewed;
         if (reviewing.Count >= Capacity) reviewing.Dequeue();
         reviewing.Enqueue(post);
         RunLog.Debug($"Flag heard: {name}@{worldId} in {TerritoryNames.Of(post.TerritoryId)} at ({post.MapX:F1}, {post.MapY:F1}), instance {instance} ({InstanceSourceText(hint, instance, fromLink)}), via {chatType}");
+    }
+
+    internal bool HasPendingReview(in ConductorIdentity active)
+    {
+        foreach (var post in reviewing)
+        {
+            if (post.ObservedWorldId == Svc.PlayerState.CurrentWorld.RowId && post.Review is { Withdrawn: false }
+                && (!active.IsSet || active.Matches(post))) return true;
+        }
+        return false;
     }
 
     // Live listeners and late joins see the same reviewed stream. No per-frame work when the queue is empty.

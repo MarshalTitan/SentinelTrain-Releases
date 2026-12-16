@@ -135,7 +135,7 @@ internal static class FeedCard
             verdicts[index] = RideRules.EvaluateManual(feed[index], out reachabilities[index]);
             autoJoined[index] = feed[index].IsTrain
                 && verdicts[index] == RideVerdict.Rideable
-                && !controller.AutoJoinSkips(feed[index].Id)
+                && controller.QueuedTrain?.Id == feed[index].Id
                 && RideRules.EvaluateAutoRules(feed[index], nowUtc, reachabilities[index]) == RideVerdict.Rideable;
             listed[index] = TrainListFilter.Shows(feed[index], view);
             homeRegion[index] = TrainListFilter.InHomeRegion(feed[index].World);
