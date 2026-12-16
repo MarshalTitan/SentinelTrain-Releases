@@ -39,6 +39,7 @@ internal sealed partial class AutoHuntController
     }
 
     public bool CanResumeSpendingBreak => spendingBreak is { } bookmark && Paused && session is { Recorded: false } original
+        && !Feed.RideRules.TravelBlocked() && !Core.Ipc.LifestreamIPC.Instance.IsBusy()
         && bookmark.CanResume(original, ConductorBoard.ReadContext(), EffectiveConductor().Name, EffectiveConductor().WorldId,
             !Settling && !Plugin.Instance.PartyFinderListing.Busy && !Plugin.Instance.ConductorBoard.Active && ConductorReadiness.KnownIdle(), lastSpendingFlag, Environment.TickCount64);
 

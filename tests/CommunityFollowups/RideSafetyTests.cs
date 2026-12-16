@@ -215,4 +215,84 @@ public sealed class RideSafetyTests
         Assert.Equal(("Faerie", s, dead), (world, rankS, death));
         Assert.False(SonarChatText.TryReport("Rank SS: Ker ", "Rank SS: Ker <Faerie>", out _, out _, out _, out _));
     }
+
+    [Fact]
+    public void CorrectedInstanceKeepsOnlyTheOriginalUnwithdrawnLink()
+    {
+        var link = new LinkReview();
+        Assert.True(RideSafety.IsInstanceCorrection(link, 1, link, 2));
+        Assert.False(RideSafety.IsInstanceCorrection(link, 1, new LinkReview(), 2));
+        Assert.False(RideSafety.IsInstanceCorrection(link, 1, link, 1));
+        Assert.False(RideSafety.IsInstanceCorrection(link, 1, link, 10));
+        link.Withdrawn = true;
+        Assert.False(RideSafety.IsInstanceCorrection(link, 1, link, 2));
+        Assert.False(RideSafety.InstanceMatches(2, 0));
+        Assert.False(RideSafety.InstanceMatches(2, 1));
+        Assert.True(RideSafety.InstanceMatches(2, 2));
+        Assert.True(RideSafety.InstanceMatches(0, 0));
+    }
+
+    [Fact]
+    public void TransferRequiresAnIdentifiedOwnerAndBothClocks()
+    {
+        Assert.True(TrainOrder.CanResume(Now, Now, Now.AddMinutes(19), 1, 1));
+        Assert.False(TrainOrder.CanResume(Now, Now, Now.AddMinutes(20), 1, 1));
+        Assert.False(TrainOrder.CanResume(Now, Now, Now, 1, 2));
+        Assert.False(TrainOrder.CanResume(Now, Now, Now, 0, 0));
+        Assert.False(TrainOrder.CanResume(Now.AddMinutes(-91), Now, Now, 1, 1));
+        Assert.False(TrainOrder.CanResume(Now.AddSeconds(1), Now, Now, 1, 1));
+    }
+
+    [Theory]
+    [InlineData("ignore that link")]
+    [InlineData("S rank detour")]
+    public void WithdrawnOrDetourLinkCannotElectAConductor(string correction)
+    {
+        var evidence = new ConductorEvidence();
+        var calls = new RideCalls();
+        var first = new ConductorEvidence.Stop(134, 1, 10, 10, 1, Now)
+            { Review = calls.Link(Lead, Now, "A rank", Shared) };
+        Assert.Null(evidence.Observe(Lead.Name, Lead.Home, first, 0, true, ""));
+        Assert.True(evidence.HasStop(Lead.Name, Lead.Home, Now));
+        calls.Speak(Lead, Now.AddSeconds(4), correction);
+        Assert.False(evidence.HasStop(Lead.Name, Lead.Home, Now.AddSeconds(5)));
+        var second = new ConductorEvidence.Stop(135, 1, 50, 50, 2, Now.AddSeconds(6));
+        Assert.Null(evidence.Observe(Lead.Name, Lead.Home, second, 0, true, ""));
+    }
+
+    [Fact]
+    public void QuestionsAndPartyRequestsCannotConfirmSharedSites()
+    {
+        var calls = new RideCalls();
+        var one = calls.Link(Lead, Now, "", Shared);
+        calls.Link(Lead, Now.AddSeconds(1), "is this an A rank?", Shared);
+        calls.Speak(Lead, Now.AddSeconds(1), "LFG A rank", RankSignal.A, 101);
+        Assert.Equal(0u, one.NamedA);
+        Assert.Equal(RideStop.AwaitEvidence, one.Decide(Shared, RankSignal.None, true));
+        var two = calls.Link(Lead, Now.AddSeconds(2), "", Shared with { X = Shared.X + 100 });
+        calls.Speak(Lead, Now.AddSeconds(3), "A rank");
+        Assert.Equal(RankSignal.None, one.Signal);
+        Assert.Equal(RankSignal.A, two.Signal);
+    }
+
+    [Fact]
+    public void ConfirmedDeathsRemainVetoedWhenReportsAgeAndInstancesChange()
+    {
+        var link = new LinkReview();
+        Assert.Equal(RideStop.Reject, link.Decide(Shared, RankSignal.Dead, false));
+        Assert.Equal(RideStop.FollowA, link.Decide(Shared with { Instance = 2 }, RankSignal.A, true));
+        Assert.Equal(RideStop.Reject, link.Decide(Shared with { Instance = 2 }, RankSignal.Dead, false));
+        Assert.Equal(RideStop.Reject, link.Decide(Shared, RankSignal.A, false));
+        Assert.Equal(RideStop.Reject, link.Decide(Shared with { Instance = 0 }, RankSignal.A, false));
+        Assert.Equal(RideStop.FollowA, new LinkReview().Decide(Shared, RankSignal.A, true));
+    }
+
+    [Fact]
+    public void PresetCleanupRecognizesOnlyOurPresets()
+    {
+        Assert.False(HuntCombatPreset.IsTrainPreset(null));
+        Assert.False(HuntCombatPreset.IsTrainPreset("Personal preset"));
+        Assert.True(HuntCombatPreset.IsTrainPreset(HuntCombatPreset.Rider));
+        Assert.True(HuntCombatPreset.IsTrainPreset(HuntCombatPreset.Dodge));
+    }
 }

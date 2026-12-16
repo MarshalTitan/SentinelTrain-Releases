@@ -28,6 +28,7 @@ internal sealed partial class AutoRide
 
     private void QueueInstanceRequest(int instance, in SpokenLine line)
     {
+        if (instance is < 1 or > 9 || !Svc.ClientState.IsLoggedIn) return;
         var territoryId = InstanceRequestTerritory();
         var zoneName = TerritoryNames.Of(territoryId);
         var now = Environment.TickCount64;
@@ -47,6 +48,7 @@ internal sealed partial class AutoRide
             return;
         }
 
+        session.LastInstanceCallUtc = DateTime.UtcNow;
         instanceRequest = new InstanceRequest(territoryId, instance, now);
         hasInstanceRequest = true;
         instanceRequestHandled = false;
@@ -205,7 +207,10 @@ internal sealed partial class AutoRide
         }
 
         await HoldWhileTyping("the instance switch");
-        if (CancelToken.IsCancellationRequested || hasPending || conductorEnded)
+        if (CancelToken.IsCancellationRequested || hasPending || conductorEnded || !RefreshConductor().IsSet
+            || !InstanceRequestLive() || request != instanceRequest || Svc.ClientState.TerritoryType != request.TerritoryId
+            || (announcement is { } plan && (plan.World.Id != Svc.PlayerState.CurrentWorld.RowId
+                || (!session.JoinedTrain && plan.PastTrainListingAt(DateTime.UtcNow)))))
         {
             return true;
         }
@@ -228,7 +233,8 @@ internal sealed partial class AutoRide
 
     // A flag for the zone and instance being switched to lets the switch finish, since its leg needs the same switch.
     private bool InstanceSwitchSuperseded()
-        => conductorEnded
+        => conductorEnded || !RefreshConductor().IsSet || !hasInstanceRequest || activeSwitch != instanceRequest
+        || (announcement is { } plan && plan.World.Id != Svc.PlayerState.CurrentWorld.RowId)
         || InstanceInterruptNeeded()
         || (hasPending && (pending.TerritoryId != activeSwitch.TerritoryId || pending.Instance != activeSwitch.Instance));
 

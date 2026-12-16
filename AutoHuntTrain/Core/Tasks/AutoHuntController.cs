@@ -24,6 +24,20 @@ internal sealed partial class AutoHuntController
 
     public bool Running => Automation.Instance.Running || Paused;
 
+    // Keep a ride alive through its own world transfer only. A later character
+    // must not inherit an in-memory ride (including a paused one).
+    internal void OnCharacterLogout()
+    {
+        RevokeSpendingBreak();
+        if (session is not null && Phase != HuntPhase.Finishing
+            && Plugin.Instance.Configuration.PendingJourney is null) Stop();
+    }
+
+    internal void CheckLoginOwner(ulong characterId)
+    {
+        if (session is { } ride && (characterId == 0 || ride.OwnerId != characterId)) Stop();
+    }
+
     public string Status => Settling ? AutoHuntTrain.Core.Localization.Loc.T(AutoHuntTrain.Core.Localization.L.Conductor.CleanupPending) : PauseReason switch
     {
         PauseReason.InContent => "Paused while you are in content",
@@ -78,6 +92,12 @@ internal sealed partial class AutoHuntController
     public void Start()
     {
         if (!CanAcquireRide()) return;
+        var state = RideRules.EvaluateCharacter();
+        if (state != RideVerdict.Rideable)
+        {
+            ECommons.DalamudServices.Svc.Chat.PrintError($"{AhtConstants.LogPrefix} Cannot start: {RideRules.Explain(state)}.");
+            return;
+        }
         if (Running)
         {
             Diag("Start ignored: a ride is already running.");
@@ -155,6 +175,8 @@ internal sealed partial class AutoHuntController
             return false;
         }
 
+        if (!TrainOrder.CanResume(pending.SavedAtUtc, pending.StartAtUtc, DateTime.UtcNow,
+            pending.CharacterId, ECommons.DalamudServices.Svc.PlayerState.ContentId)) return false;
         if (!pending.TryToAnnouncement(out var announcement))
         {
             Diag($"Resume of the ride to {pending.WorldName} refused: world {pending.WorldId} is not one this client knows.");
@@ -328,7 +350,7 @@ internal sealed partial class AutoHuntController
 
     private void RunRide(AutoHuntSession owningSession)
     {
-        progress.Reset();
+        progress.Reset(owningSession.FlagsFollowed);
         progress.SetPhase(HuntPhase.Preparing);
         RunTask(rideTaskFactory!(owningSession), () => OnRideEnded(owningSession));
     }

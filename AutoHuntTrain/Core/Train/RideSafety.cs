@@ -32,7 +32,7 @@ internal static class RideSafety
 
     internal static RideStop Classify(RideSite site, RankSignal call, RankSignal reports, bool strict)
     {
-        if (!site.Valid || (reports & RankSignal.Dead) != 0) return RideStop.Reject;
+        if (!site.Valid || ((call | reports) & RankSignal.Dead) != 0) return RideStop.Reject;
         var a = site.Distance(HuntMarkRank.A, out _) is <= Radius;
         var s = site.Distance(HuntMarkRank.S, out _) is <= Radius;
         if (!a && !s) return RideStop.Reject;
@@ -43,6 +43,15 @@ internal static class RideSafety
         if (!a) return RideStop.CrystalOnly;
         return s && strict ? RideStop.AwaitEvidence : RideStop.FollowA;
     }
+
+    internal static bool InstanceMatches(int requested, int actual)
+        => requested == 0 || (requested is >= 1 and <= 9 && requested == actual);
+
+    // A correction reuses the reviewed post and its original timestamp. Settling it here
+    // would cause the rider's stale-link guard to reject the corrected leg.
+    internal static bool IsInstanceCorrection(LinkReview? current, int instance, LinkReview? queued, int next)
+        => current is { Withdrawn: false } && ReferenceEquals(current, queued)
+        && next is >= 1 and <= 9 && next != instance;
 
     internal static bool MayEngage(HuntMarkRank rank, uint hp, uint maxHp)
         => rank == HuntMarkRank.A && maxHp > 0 && hp > 0 && hp * 100UL <= maxHp * 95UL;
@@ -87,9 +96,18 @@ internal sealed class LinkReview
     internal bool CrystalOnly { get; private set; }
     internal uint NamedA;
 
+    private int deadInstances;
+
+    internal bool KnownDead(int instance)
+        => instance is < 0 or > 9 || (instance == 0 ? deadInstances != 0
+            : (deadInstances & (1 | (1 << instance))) != 0);
+
     internal RideStop Decide(RideSite site, RankSignal reports, bool strict)
     {
         if (Withdrawn) return RideStop.Reject;
+        if (!site.Valid) return RideStop.Reject;
+        if ((reports & RankSignal.Dead) != 0) deadInstances |= 1 << site.Instance;
+        if (KnownDead(site.Instance)) return RideStop.Reject;
         var result = RideSafety.Classify(site, Signal, reports, strict);
         if (result == RideStop.CrystalOnly) CrystalOnly = true;
         // Keep an S detour pinned through report expiry and changes of instance.
@@ -107,6 +125,7 @@ internal sealed class RideCalls
     private static readonly TimeSpan NextWindow = TimeSpan.FromSeconds(20);
     private static readonly TimeSpan FollowUp = TimeSpan.FromSeconds(12);
     private readonly Dictionary<RideSpeaker, Context> speakers = [];
+    internal void Clear() => speakers.Clear();
 
     private sealed class Context
     {
@@ -143,8 +162,20 @@ internal sealed class RideCalls
         var next = Next.IsMatch(text);
         var withdraw = Withdraw.IsMatch(text);
         var hint = Rank(text) | named;
+        // An A-rank question or party request cannot confirm a shared spawn. Keep negative warnings.
+        if (ConductorEvidence.IsChatter(text))
+        {
+            hint &= RankSignal.S;
+            nameId = 0;
+        }
         if (!withdraw && hint == RankSignal.None) return false;
         var state = For(speaker, now);
+        if (withdraw)
+        {
+            state.Hint = RankSignal.None;
+            state.HintUntil = default;
+            state.NamedA = 0;
+        }
         if (next)
         {
             state.IgnoreUntil = now + NextWindow;
@@ -157,6 +188,8 @@ internal sealed class RideCalls
             foreach (var (review, at) in state.Recent)
             {
                 if (latest - at > TimeSpan.FromSeconds(RideSafety.ReviewSeconds)) continue;
+                if (!withdraw && (hint & RankSignal.S) == 0
+                    && !ReferenceEquals(review, state.Recent[^1].Review)) continue;
                 review.Withdrawn |= withdraw;
                 review.Signal |= hint;
                 if (nameId != 0) review.NamedA = nameId;
@@ -179,7 +212,8 @@ internal sealed class RideCalls
         var review = new LinkReview
         {
             Withdrawn = now <= state.IgnoreUntil || Withdraw.IsMatch(text),
-            Signal = Rank(text) | (now <= state.HintUntil ? state.Hint : RankSignal.None),
+            Signal = (ConductorEvidence.IsChatter(text) ? Rank(text) & RankSignal.S : Rank(text))
+                | (now <= state.HintUntil ? state.Hint : RankSignal.None),
             NamedA = now <= state.HintUntil ? state.NamedA : 0
         };
         // Shout and Yell can carry the same flag. A second channel must not revive a withdrawn stop.

@@ -40,7 +40,6 @@ public sealed class Plugin : IDalamudPlugin
     private const uint TrainDetailsLinkBase = 1_000;
     // Lifestream's own budget for a data center transfer is up to an hour; a plan older than this is a leftover, not a journey in flight.
     private static readonly TimeSpan PendingJourneyMaxAge = TimeSpan.FromMinutes(90);
-    private static readonly TimeSpan PendingRideMaxAge = TimeSpan.FromMinutes(90);
 
     [PluginService]
     internal static IDalamudPluginInterface PluginInterface { get; private set; } = null!;
@@ -322,8 +321,11 @@ public sealed class Plugin : IDalamudPlugin
         Configuration.FlushPendingSave();
     }
 
+    private bool loginPending;
+
     private void OnFrameworkUpdate(IFramework framework)
     {
+        if (loginPending && !TryFinishLogin()) return;
         Feed.Tick();
         Notifier.Tick();
         PartyFinder.Tick();
@@ -386,9 +388,21 @@ public sealed class Plugin : IDalamudPlugin
         return Languages.IsKnown(osLanguage) ? Languages.Resolve(osLanguage).Code : Languages.English.Code;
     }
 
+    private bool TryFinishLogin()
+    {
+        // Dalamud may signal login before the character and world are available.
+        if (!Svc.ClientState.IsLoggedIn || Svc.PlayerState.ContentId == 0
+            || Svc.PlayerState.CurrentWorld.RowId == 0 || Svc.Objects.LocalPlayer is null) return false;
+        loginPending = false;
+        Controller.CheckLoginOwner(Svc.PlayerState.ContentId);
+        ResumePendingTravel();
+        return true;
+    }
+
     private void OnLogin()
     {
-        ResumePendingTravel();
+        loginPending = true;
+        TryFinishLogin();
         if (!Configuration.AutoShowOnLogin)
         {
             return;
@@ -399,8 +413,10 @@ public sealed class Plugin : IDalamudPlugin
 
     private void OnLogout(int type, int code)
     {
+        loginPending = false;
         ConductorBoard.Stop();
-        Controller.RevokeSpendingBreak();
+        Flags.Reset();
+        Controller.OnCharacterLogout();
     }
 
     // A data center transfer logs the character out; when the task did not live through that, what it wrote first
@@ -434,14 +450,6 @@ public sealed class Plugin : IDalamudPlugin
             return false;
         }
 
-        var age = DateTime.UtcNow - ride.SavedAtUtc;
-        if (age > PendingRideMaxAge)
-        {
-            RunLog.Info($"Dropping the saved ride to {ride.WorldName}: it was saved {age.TotalMinutes:F0} minutes ago.");
-            Configuration.ClearPendingRide();
-            return false;
-        }
-
         if (Configuration.PendingJourney is not { ReturnTrip: false } plan || !string.Equals(plan.World, ride.WorldName, StringComparison.OrdinalIgnoreCase))
         {
             RunLog.Info($"Dropping the saved ride to {ride.WorldName}: no journey to it is pending.");
@@ -449,14 +457,20 @@ public sealed class Plugin : IDalamudPlugin
             return false;
         }
 
-        RunLog.Info($"Resuming the ride to {ride.WorldName} after login.");
-        if (Controller.ResumeRide(ride))
+        var now = DateTime.UtcNow;
+        if (TrainOrder.CanResume(ride.SavedAtUtc, ride.StartAtUtc, now, ride.CharacterId, Svc.PlayerState.ContentId)
+            && plan.StartedAtUtc <= now && now - plan.StartedAtUtc <= PendingJourneyMaxAge
+            && !DutyWatcher.InContent() && Controller.ResumeRide(ride))
         {
+            RunLog.Info($"Resuming the ride to {ride.WorldName} after login.");
             return true;
         }
 
+        // The matching journey was created by this ride. Never resume it on its own.
+        RunLog.Info($"Discarding expired, unowned or unavailable train transfer to {ride.WorldName}.");
+        Configuration.ClearPendingJourney();
         Configuration.ClearPendingRide();
-        return false;
+        return true;
     }
 
     private void ResumePendingJourney()

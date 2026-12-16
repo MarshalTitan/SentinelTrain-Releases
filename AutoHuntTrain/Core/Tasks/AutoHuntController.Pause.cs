@@ -64,7 +64,8 @@ internal sealed partial class AutoHuntController
 
     private void ResumeCore()
     {
-        if (Plugin.Instance.ConductorBoard.Active || Settling || !Core.Ipc.NativeWorkflowPeers.Idle()) return;
+        if (Plugin.Instance.ConductorBoard.Active || Settling || !Core.Ipc.NativeWorkflowPeers.Idle()
+            || Feed.RideRules.TravelBlocked() || Core.Ipc.LifestreamIPC.Instance.IsBusy()) return;
         if (!Paused)
         {
             return;

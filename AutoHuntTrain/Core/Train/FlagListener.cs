@@ -92,8 +92,17 @@ internal sealed class FlagListener : IDisposable
     public void Dispose()
     {
         Svc.Chat.ChatMessage -= onChatMessage;
+        Reset();
+    }
+
+    internal void Reset()
+    {
         Svc.Framework.Update -= PublishReviewed;
         reviewing.Clear();
+        calls.Clear();
+        Array.Clear(posts);
+        start = count = 0;
+        version++;
     }
 
     public int Count => count;
@@ -108,7 +117,8 @@ internal sealed class FlagListener : IDisposable
         for (var index = 0; index < count; index++)
         {
             var candidate = FromNewest(index);
-            if (!sender.Matches(candidate) || candidate.ObservedWorldId != Svc.PlayerState.CurrentWorld.RowId)
+            if (!sender.Matches(candidate) || candidate.ObservedWorldId != Svc.PlayerState.CurrentWorld.RowId
+                || !Listening(candidate.ChatType) || candidate.Review is not { Withdrawn: false })
             {
                 continue;
             }
@@ -157,7 +167,8 @@ internal sealed class FlagListener : IDisposable
     {
         var chatType = (XivChatType)((ushort)message.LogKind & ChatKindMask);
         var listening = Listening(chatType) && InHuntTerritory();
-        var hearingSpoken = (listening || Spoken is not null) && SpokenChannel(chatType);
+        var hearingSpoken = listening || (Spoken is not null
+            && chatType is XivChatType.Party or XivChatType.CrossParty);
         if (!listening && !hearingSpoken)
         {
             return;
@@ -182,10 +193,11 @@ internal sealed class FlagListener : IDisposable
         var territoryId = link.TerritoryType.RowId;
         var now = DateTime.UtcNow;
         var world = Svc.PlayerState.CurrentWorld.RowId;
-        if (world == 0 || worldId == 0 || string.IsNullOrWhiteSpace(name)) return;
+        if (world == 0 || worldId == 0 || string.IsNullOrWhiteSpace(name) || !Svc.ClientState.IsLoggedIn) return;
         var site = new RideSite(world, territoryId, link.Map.RowId, 0, link.RawX / RawCoordinateScale, link.RawY / RawCoordinateScale);
+        if (multiple || !site.Valid || !ValidMap(territoryId, link.Map.RowId)) return;
         var review = calls.Link(new RideSpeaker(name, worldId, world), now, text, site);
-        if (multiple || review.Withdrawn || !ValidMap(territoryId, link.Map.RowId))
+        if (review.Withdrawn)
         {
             RunLog.Debug("Flag skipped: warning, multiple destinations or mismatched map.");
             return;
@@ -310,9 +322,6 @@ internal sealed class FlagListener : IDisposable
         Spoken?.Invoke(new SpokenLine(name, worldId, chatType, text));
     }
 
-    private static bool SpokenChannel(XivChatType chatType)
-        => chatType is XivChatType.Shout or XivChatType.Yell or XivChatType.Say or XivChatType.Party or XivChatType.CrossParty;
-
     internal static bool Listening(XivChatType chatType)
     {
         var configuration = Plugin.Instance.Configuration;
@@ -397,6 +406,8 @@ internal sealed class FlagListener : IDisposable
         {
             var post = FromNewest(index);
             if (post.ObservedWorldId == Svc.PlayerState.CurrentWorld.RowId && post.Review is { Withdrawn: false }
+                && Listening(post.ChatType) && RideSafety.CanDepart(post.PostedAtUtc, DateTime.UtcNow,
+                    Plugin.Instance.Configuration.LateJoinLimitSeconds)
                 && RideSafety.SameSpeaker(name, worldId, post.SenderName, post.SenderWorldId))
             {
                 return post.Instance;

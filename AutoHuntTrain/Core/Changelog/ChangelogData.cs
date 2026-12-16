@@ -6,6 +6,7 @@ internal static class ChangelogData
 {
     public static readonly ChangelogEntry[] Entries =
     [
+        new("0.1.0.9", "2026-12-16", [L.Changelog.RideChecks]),
         new("0.1.0.8", "2026-12-16", [L.Changelog.NewestTrain]),
         new("0.1.0.7", "2026-12-16", [L.Changelog.RideGuard]),
         new("0.1.0.3", "2026-12-06", [L.Changelog.RideCatchUp]),

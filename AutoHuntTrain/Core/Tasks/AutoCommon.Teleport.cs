@@ -269,7 +269,8 @@ public abstract partial class AutoCommon
     // retried after a short backoff. A fault is different: the request was answered and the same request gets the same
     // answer, so it earns one retry and never the Return escalation. The destination's height may be unknown (NaN): the
     // aetheryte is picked on ground distance, and only the aethernet leg needs a number there.
-    internal async Task<bool> TeleportToTerritory(uint territoryId, Vector3 destination, string label, int perAttemptTimeoutMs, int attempts = 4)
+    internal async Task<bool> TeleportToTerritory(uint territoryId, Vector3 destination, string label, int perAttemptTimeoutMs, int attempts = 4,
+        Func<bool>? mayDepart = null)
     {
         if (Svc.ClientState.TerritoryType == territoryId)
         {
@@ -329,6 +330,7 @@ public abstract partial class AutoCommon
                 return true;
             }
 
+            if (mayDepart?.Invoke() == false) return false;
             var scope = $"{label}#{attempt}";
             // A retry lands first, in case the cast from the mount was what did not start.
             await PrepareForTeleport(scope, alwaysDismount: attempt > 1);
@@ -337,6 +339,7 @@ public abstract partial class AutoCommon
                 break;
             }
 
+            if (mayDepart?.Invoke() == false) return false;
             if (Svc.ClientState.TerritoryType != hopTerritoryId)
             {
                 var operation = new MoveOp(move => move.Teleport(hopTerritoryId, hopDestination, allowSameZoneTeleport: false));
@@ -354,6 +357,7 @@ public abstract partial class AutoCommon
 
             if (viaGateway && Svc.ClientState.TerritoryType == hopTerritoryId)
             {
+                if (mayDepart?.Invoke() == false) return false;
                 await RideAethernetInto(territoryId, destination, gateway, scope);
             }
 
@@ -369,7 +373,8 @@ public abstract partial class AutoCommon
             }
 
             // Two stalled attempts almost always mean another teleport is stuck underway; Return clears it.
-            if (!returnedHome && stalls >= StallsBeforeReturnHome)
+            if (attempt == maxAttempts) break;
+            if (mayDepart is null && !returnedHome && stalls >= StallsBeforeReturnHome)
             {
                 returnedHome = true;
                 await TryReturnHome(label);

@@ -60,7 +60,7 @@ public abstract partial class AutoCommon
     // Everything needed to stand at a named aetheryte on a named world and instance, from anywhere in the region. The
     // plan stays in the configuration until the journey ends, so a login can pick it up when the task does not live
     // through the relog a data center transfer brings; a resumed journey never asks for that transfer again.
-    // A data center transfer gives up at the earlier of its own budget and giveUpAtUtc, when one is given.
+    // A trip to a listing stops at its deadline, including a same-data-center world visit.
     // anywhereInZone is for a caller that only needs the aetheryte's zone, because it travels on from wherever the
     // character stands: a character already in that zone is not teleported to the aetheryte.
     protected async Task<JourneyOutcome> TravelToWorld(JourneyPlan plan, bool resumed = false, DateTime? giveUpAtUtc = null, bool anywhereInZone = false)
@@ -91,6 +91,7 @@ public abstract partial class AutoCommon
             return Unreached(JourneyOutcome.WorldUnreached);
         }
 
+        if (giveUpAtUtc is { } expires && DateTime.UtcNow >= expires) return JourneyOutcome.Overdue;
         if (!Worlds.TryCurrent(out var current))
         {
             return Refuse(label, "the current world could not be read from the character");
@@ -115,11 +116,13 @@ public abstract partial class AutoCommon
             }
         }
 
+        if (giveUpAtUtc is { } limit && DateTime.UtcNow >= limit) return JourneyOutcome.Overdue;
         if (plan.AetheryteId != 0 && !await TravelToPlannedAetheryte(plan.AetheryteId, label, anywhereInZone))
         {
             return Unreached(JourneyOutcome.AetheryteUnreached);
         }
 
+        if (giveUpAtUtc is { } end && DateTime.UtcNow >= end) return JourneyOutcome.Overdue;
         if (plan.Instance > 0 && !await SwitchToInstance(plan.Instance, label))
         {
             return Unreached(JourneyOutcome.InstanceUnreached);
@@ -135,10 +138,10 @@ public abstract partial class AutoCommon
         var lifestream = LifestreamIPC.Instance;
         var crossDataCenter = !Worlds.SameDataCenter(current, target);
         var kind = crossDataCenter ? "data center transfer" : "world change";
-        var trainOverAtUtc = crossDataCenter ? giveUpAtUtc : null;
+        var trainOverAtUtc = giveUpAtUtc;
         if (trainOverAtUtc is { } overAtUtc && DateTime.UtcNow >= overAtUtc)
         {
-            AbandonTransfer(target, label);
+            Diag($"{label}: listing expired before travel to {target.Name}.");
             return JourneyOutcome.Overdue;
         }
 
@@ -166,7 +169,7 @@ public abstract partial class AutoCommon
                 return Unreached(JourneyOutcome.Refused);
             }
 
-            if (!await StartHop(target, crossDataCenter, plan, kind, label))
+            if (!await StartHop(target, crossDataCenter, plan, kind, label, giveUpAtUtc))
             {
                 return Unreached(JourneyOutcome.WorldUnreached);
             }
@@ -184,7 +187,7 @@ public abstract partial class AutoCommon
                 return JourneyOutcome.Cancelled;
             }
 
-            if (!await StartHop(target, crossDataCenter, plan, kind, label))
+            if (!await StartHop(target, crossDataCenter, plan, kind, label, giveUpAtUtc))
             {
                 return Unreached(JourneyOutcome.WorldUnreached);
             }
@@ -217,7 +220,7 @@ public abstract partial class AutoCommon
         return JourneyOutcome.Arrived;
     }
 
-    private async Task<bool> StartHop(WorldInfo target, bool crossDataCenter, JourneyPlan plan, string kind, string label)
+    private async Task<bool> StartHop(WorldInfo target, bool crossDataCenter, JourneyPlan plan, string kind, string label, DateTime? expires)
     {
         var lifestream = LifestreamIPC.Instance;
         await PrepareForTeleport($"{label}-prepare", alwaysDismount: true);
@@ -241,6 +244,9 @@ public abstract partial class AutoCommon
                 return false;
             }
         }
+
+        if (CancelToken.IsCancellationRequested || (expires.HasValue && DateTime.UtcNow >= expires.Value)
+            || Svc.Condition[ConditionFlag.InCombat] || Svc.Condition[ConditionFlag.Unconscious]) return false;
 
         if (crossDataCenter)
         {
@@ -309,6 +315,12 @@ public abstract partial class AutoCommon
                 Diag($"{label}: logged out for the {kind}");
             }
 
+            if (now >= trainOverAt)
+            {
+                AbandonTransfer(target, label);
+                return HopEnding.Overdue;
+            }
+
             if (loggedIn && OnWorld(player, target.Id) && !Svc.Condition[ConditionFlag.BetweenAreas] && !Svc.Condition[ConditionFlag.BetweenAreas51])
             {
                 Diag($"{label}: arrived on {target.Name} after {(now - startedAt) / TimeUnits.MillisecondsPerSecond}s");
@@ -325,12 +337,6 @@ public abstract partial class AutoCommon
             {
                 Warn($"{label}: Lifestream went idle on {WorldNameOf(player)} without reaching {target.Name}; the {kind} was abandoned ({ConditionTag()})");
                 return HopEnding.Abandoned;
-            }
-
-            if (now >= trainOverAt)
-            {
-                AbandonTransfer(target, label);
-                return HopEnding.Overdue;
             }
 
             if (now >= deadline)
@@ -358,7 +364,7 @@ public abstract partial class AutoCommon
     {
         var lifestream = LifestreamIPC.Instance;
         var busy = lifestream.IsBusy();
-        Warn($"{label}: the train on {target.Name} is over by now and the data center transfer is still underway; abandoning it (logged in {Svc.ClientState.IsLoggedIn}, Lifestream busy {busy})");
+        Warn($"{label}: the train on {target.Name} is over by now and the world change is still underway; abandoning it (logged in {Svc.ClientState.IsLoggedIn}, Lifestream busy {busy})");
         Svc.Chat.PrintError($"{AhtConstants.LogPrefix} The train on {target.Name} is over before the trip there finished; the trip is abandoned.");
         if (busy)
         {
@@ -394,7 +400,8 @@ public abstract partial class AutoCommon
         }
     }
 
-    protected async Task<bool> TravelToPlannedAetheryte(uint aetheryteId, string label, bool anywhereInZone)
+    protected async Task<bool> TravelToPlannedAetheryte(uint aetheryteId, string label, bool anywhereInZone,
+        Func<bool>? mayDepart = null)
     {
         if (!ZoneAetherytes.TryFindById(aetheryteId, out var territoryId, out var aetheryte))
         {
@@ -431,6 +438,7 @@ public abstract partial class AutoCommon
             return false;
         }
 
+        if (mayDepart?.Invoke() == false) return false;
         Diag($"{label}: teleporting to {aetheryte.Name} in {zoneName} from territory {Svc.ClientState.TerritoryType} ({ConditionTag()})");
         var reached = false;
         if (Svc.ClientState.TerritoryType == territoryId)
@@ -441,12 +449,12 @@ public abstract partial class AutoCommon
         {
             await RunWithStatusPinned(
                 $"Teleporting to {aetheryte.Name}",
-                async () => reached = await TeleportToTerritory(territoryId, aetheryte.Position, $"{label}-teleport", JourneyTeleportWatchdogMs));
+                async () => reached = await TeleportToTerritory(territoryId, aetheryte.Position, $"{label}-teleport", JourneyTeleportWatchdogMs, mayDepart: mayDepart));
         }
 
         if (!reached)
         {
-            if (!CancelToken.IsCancellationRequested)
+            if (!CancelToken.IsCancellationRequested && mayDepart?.Invoke() != false)
             {
                 Warn($"{label}: could not reach {aetheryte.Name} in {zoneName} (still in territory {Svc.ClientState.TerritoryType})");
                 Svc.Chat.PrintError($"{AhtConstants.LogPrefix} Could not teleport to {aetheryte.Name}. The log has the details.");

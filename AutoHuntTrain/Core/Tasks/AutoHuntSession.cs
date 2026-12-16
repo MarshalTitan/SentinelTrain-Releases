@@ -13,10 +13,15 @@ public sealed class AutoHuntSession
 {
     // Set once an announced ride stands at the train's start, so a resume does not travel there again.
     internal bool ArrivedAtTrain;
+    internal ulong OwnerId { get; } = Svc.PlayerState.ContentId;
     internal bool AutomaticTrain;
     internal bool Superseded;
     internal bool SearchExpired;
     internal bool JoinedTrain;
+    internal int FlagsFollowed;
+    internal LinkReview? LastCountedReview;
+    internal DateTime LastInstanceCallUtc;
+    internal Announcement? UpdatedPlan;
     internal long LastSonarKill;
     internal uint SonarZone;
     internal DateTime SonarListeningSince;

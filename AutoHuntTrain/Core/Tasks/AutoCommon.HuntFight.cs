@@ -221,6 +221,8 @@ public abstract partial class AutoCommon
                 return MarkFight.Cancelled;
             }
 
+            if (this is AutoRide && (!TryTrackMark(markId, out live) || !TrainTargetAllowed(live, hunt.NameId, hunt.TerritoryId)))
+                return MarkFight.Cancelled;
             if (!plan.Reachable)
             {
                 Diag($"{legScope}: the nearest floor the ground reaches is {plan.ShortfallMeters:F0}m short of {hunt.Name}; leaving this one");
@@ -231,7 +233,7 @@ public abstract partial class AutoCommon
             var legMovement = MovementFor(plan.Mode, MarkLegTolerance(plan.Target, live, stopAt));
             Diag($"{legScope}: going {plan.Mode} toward {hunt.Name}, {live.DistanceToHitbox:F0}m out");
             var startedAt = Environment.TickCount64;
-            var operation = new MoveOp(move => move.MoveInZone(plan.Target, legMovement, StopWhenMarkWithin(markId, stopAt, destination, hunt.ApproachLabel)));
+            var operation = new MoveOp(move => move.MoveInZone(plan.Target, legMovement, StopWhenMarkWithin(hunt, markId, stopAt, destination, hunt.ApproachLabel)));
             var completed = await RunCancellable(operation, MarkApproachWatchdogMs, legScope, StuckDetector.MoveStallAbort(legScope));
             if (operation.Fault is { } fault)
             {
@@ -413,6 +415,7 @@ public abstract partial class AutoCommon
                     Diag($"{scope}: no damage on {hunt.Name} for {MarkHpStallMs / TimeUnits.MillisecondsPerSecond}s ({ConditionTag()}); restarting the preset ({bounces}/{MaxMarkPresetBounces})");
                     await BounceHuntPreset(MarkPresetName);
                     hpChangedAt = Environment.TickCount64;
+                    continue;
                 }
 
                 if (inReach)
@@ -518,7 +521,7 @@ public abstract partial class AutoCommon
 
         // Party combat can arrive before a mark renders. No automatic target or rotation outside
         // a verified train fight, including teleport preparation and the end-of-ride transition.
-        if (this is AutoRide or RideLeg or AutoAfterRun)
+        if (this is AutoRide or RideLeg or AutoAfterRun or AutoWayHome or AutoReturnToInn or InstanceSwitch)
         {
             BossModIPC.Instance.ClearActive();
             await WaitUntilTimed(() => !Svc.Condition[ConditionFlag.InCombat] || IsMarkKnockedOut()
@@ -569,7 +572,7 @@ public abstract partial class AutoCommon
 
     private async Task RepositionToMark(MarkHuntContext hunt, ulong markId, string scope)
     {
-        if (!TryTrackMark(markId, out var live))
+        if (!TryTrackMark(markId, out var live) || !TrainTargetAllowed(live, hunt.NameId, hunt.TerritoryId))
         {
             return;
         }
@@ -584,7 +587,7 @@ public abstract partial class AutoCommon
         try
         {
             var legMovement = walkMovement.WithTolerance(MarkLegTolerance(destination, live, approach));
-            var operation = new MoveOp(move => move.MoveInZone(destination, legMovement, StopWhenMarkWithin(markId, approach, destination, hunt.FightLabel)));
+            var operation = new MoveOp(move => move.MoveInZone(destination, legMovement, StopWhenMarkWithin(hunt, markId, approach, destination, hunt.FightLabel)));
             await RunCancellable(operation, MarkRepositionWatchdogMs, scope, StuckDetector.MoveStallAbort(scope));
             if (operation.Fault is { } fault)
             {
@@ -602,7 +605,7 @@ public abstract partial class AutoCommon
     }
 
     // Looked up at most every MarkTrackIntervalMs, because the movement library asks every frame.
-    private Func<bool> StopWhenMarkWithin(ulong markId, float meters, Vector3 destination, string label)
+    private Func<bool> StopWhenMarkWithin(MarkHuntContext hunt, ulong markId, float meters, Vector3 destination, string label)
     {
         var nextTrackAt = 0L;
         var stop = false;
@@ -617,6 +620,7 @@ public abstract partial class AutoCommon
 
             nextTrackAt = now + MarkTrackIntervalMs;
             stop = !TryTrackMark(markId, out var live)
+                || !TrainTargetAllowed(live, hunt.NameId, hunt.TerritoryId)
                 || live.DistanceToHitbox <= meters
                 || GroundDistance.Between(live.Position, destination) > MarkDriftMeters;
             return stop;

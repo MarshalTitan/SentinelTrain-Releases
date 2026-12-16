@@ -4,7 +4,7 @@ using Xunit;
 
 namespace ECommons.DalamudServices
 {
-    internal static class Svc { public static TestFramework Framework { get; } = new(); }
+    internal static partial class Svc { public static TestFramework Framework { get; } = new(); }
     internal sealed class TestFramework
     {
         internal Queue<Func<Task>> Pending { get; } = new();

@@ -225,6 +225,7 @@ internal static partial class L
         public static readonly LocString New = new("changelog.new", "New");
         public static readonly LocPlural Changes = new("changelog.changes", "{0} change", "{0} changes");
 
+        public static readonly LocString RideChecks = new("changelog.sentinel.rideChecks", "Auto-join waits for safe travel. Recheck Sonar maps, conductor corrections and instance changes before moving. Keep flag counts on resume and reject expired or mismatched transfers.");
         public static readonly LocString NewestTrain = new("changelog.sentinel.newestTrain", "Auto-join picks the newest eligible train. Before the first verified link, listen at the announced start or on the latest matching Sonar A-rank death map. Enable A-rank death messages in Sonar Echo for catch-up.");
         public static readonly LocString RideGuard = new("changelog.sentinel.rideGuard", "Ride checks the conductor and spawn. Shared spots wait for A-rank evidence by default. S detours stop at the crystal. Warriors open at 95% or lower with Tomahawk. Check spawn locations on the Train page.");
         public static readonly LocString RideCatchUp = new("changelog.sentinel.rideCatchUp", "Ride keeps travel on the game thread after a frame wait. Joining an in-progress train with an estimated start searches from the first zone on its route.");

@@ -27,6 +27,7 @@ public readonly record struct PendingRide(
     bool ArrivedAtTrain,
     DateTime SavedAtUtc)
 {
+    public ulong CharacterId { get; init; }
     public bool AutomaticTrain { get; init; }
     public DateTime PostedAtUtc { get; init; }
     public DateTime ReceivedAtUtc { get; init; }
@@ -56,6 +57,7 @@ public readonly record struct PendingRide(
         {
             CombinedTrain = session.CombinedTrain,
             ExpectedMarkCount = session.ExpectedMarkCount ?? 0,
+            CharacterId = session.OwnerId,
             AutomaticTrain = session.AutomaticTrain,
             PostedAtUtc = announcement.PostedAtUtc,
             ReceivedAtUtc = announcement.ReceivedAtUtc,

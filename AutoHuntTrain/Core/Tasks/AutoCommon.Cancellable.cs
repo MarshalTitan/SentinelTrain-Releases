@@ -22,7 +22,6 @@ public abstract partial class AutoCommon
 
         var deadline = Environment.TickCount64 + timeoutMs;
         var aborted = false;
-        var abortThrew = false;
         while (!work.IsCompleted && Environment.TickCount64 < deadline)
         {
             if (CancelToken.IsCancellationRequested)
@@ -30,7 +29,7 @@ public abstract partial class AutoCommon
                 break;
             }
 
-            if (abortIf is not null && ShouldAbort(abortIf, label, ref abortThrew))
+            if (abortIf is not null && ShouldAbort(abortIf, label))
             {
                 aborted = true;
                 break;
@@ -69,7 +68,7 @@ public abstract partial class AutoCommon
         return false;
     }
 
-    private bool ShouldAbort(Func<bool> abortIf, string label, ref bool abortThrew)
+    private bool ShouldAbort(Func<bool> abortIf, string label)
     {
         try
         {
@@ -77,13 +76,8 @@ public abstract partial class AutoCommon
         }
         catch (Exception exception)
         {
-            if (!abortThrew)
-            {
-                Warn($"RunCancellable '{label}' abortIf threw (abort disabled, watchdog still active): {exception.Message}");
-                abortThrew = true;
-            }
-
-            return false;
+            Warn($"RunCancellable '{label}' could not verify continued movement. Cancelling the operation. {exception.Message}");
+            return true;
         }
     }
 

@@ -19,21 +19,23 @@ internal sealed partial class AutoRide
     // between journeys, before the first accepted conductor stop, and never during a detour or fight.
     private bool EndSearchIfDue(Announcement plan, bool recheckFeed = false)
     {
-        if (session.JoinedTrain || hasPending || hasHeldFlag || followingFlag || atDetour) return false;
+        if (CancelToken.IsCancellationRequested || session.CompletedByStopCondition) return true;
+        if (session.JoinedTrain || followingFlag || atDetour || conductorEnded) return false;
         var now = DateTime.UtcNow;
         var controller = Plugin.Instance.Controller;
-        if (session.AutomaticTrain && (recheckFeed || controller.QueuedTrain.HasValue)
+        if (plan.PastTrainListingAt(now))
+        {
+            session.SearchExpired = true;
+            Diag($"Ride: the listing on {plan.World.Name} expired before a conductor link was received.");
+        }
+        else if (session.AutomaticTrain && !hasPending && !hasHeldFlag
+            && (recheckFeed || controller.QueuedTrain.HasValue)
             && !Svc.Condition[ConditionFlag.InCombat] && !listener.HasPendingReview(conductor)
             && controller.ReadyNextTrain(now) is { } next
             && next.Order.CanReplace(plan.Order, session.AutomaticTrain, session.JoinedTrain, hasPending || hasHeldFlag))
         {
             session.Superseded = true;
             Diag($"Ride: replacing the search on {plan.World.Name} with the newer train on {next.World.Name}.");
-        }
-        else if (plan.PastTrainListingAt(now))
-        {
-            session.SearchExpired = true;
-            Diag($"Ride: the listing on {plan.World.Name} expired before a conductor link was received.");
         }
         else return false;
 
@@ -44,17 +46,74 @@ internal sealed partial class AutoRide
 
     private bool CanUseSonar(in Announcement plan)
         => !CancelToken.IsCancellationRequested && !session.JoinedTrain && !session.CompletedByStopCondition
-        && !conductorEnded && !hasPending && !hasHeldFlag && !hasInstanceRequest && !followingFlag && !atDetour
-        && Svc.ClientState.IsLoggedIn && Svc.PlayerState.CurrentWorld.RowId == plan.World.Id
-        && !Svc.Condition[ConditionFlag.InCombat] && !Svc.Condition[ConditionFlag.BetweenAreas]
-        && !Svc.Condition[ConditionFlag.BetweenAreas51] && !listener.HasPendingReview(conductor);
+        && !conductorEnded && !hasPending && !hasHeldFlag && !followingFlag && !atDetour
+        && (!InstanceRequestLive() || instanceRequestHandled)
+        && Svc.PlayerState.CurrentWorld.RowId == plan.World.Id && !RideRules.TravelBlocked()
+        && !listener.HasPendingReview(conductor);
+
+    // A completed instance call supersedes earlier kills, but must not mask the next map
+    // for the full lifetime of an instance hint.
+    private bool LatestSearchKill(Announcement plan, out TrainKill kill)
+        => Plugin.Instance.ARanks.TryLatest(plan, DateTime.UtcNow, session.LastSonarKill, out kill)
+            && kill.Received > session.LastInstanceCallUtc;
+
+    private bool SearchPollDue(long now)
+    {
+        if (now < nextSearchPoll) return false;
+        nextSearchPoll = now + 500;
+        return true;
+    }
+
+    private async Task<bool> ReachListeningMap(Announcement plan)
+    {
+        // Re-evaluate interrupted travel on the destination world. The next pass either
+        // takes the new report, follows the incoming flag, or retries the announced start.
+        while (!hasPending && !conductorEnded && !session.JoinedTrain)
+        {
+            TakeGivenStart();
+            plan = announcement ?? plan;
+            if (EndSearchIfDue(plan) || Svc.PlayerState.CurrentWorld.RowId != plan.World.Id) return false;
+            if (LatestSearchKill(plan, out _))
+            {
+                if (await TryCatchUpFromSonar(plan)) break;
+            }
+            else if (StartStillCurrent(plan))
+            {
+                if (!plan.NamesAetheryte && !plan.NamesTerritory) break;
+                var reached = plan.NamesAetheryte
+                    ? await TravelToPlannedAetheryte(plan.AetheryteId, JourneyLabel, anywhereInZone: true,
+                        mayDepart: () => StartStillCurrent(plan))
+                    : await TravelToStartZone(plan);
+                if (StartStillCurrent(plan))
+                {
+                    if (reached && (!plan.NamesInstance || await SwitchToInstance(plan.Instance, JourneyLabel))) break;
+                    if (StartStillCurrent(plan))
+                    {
+                        EndOnJourney(plan, ExpansionGroups.Name(plan.Group), reached ? JourneyOutcome.InstanceUnreached : JourneyOutcome.AetheryteUnreached);
+                        return false;
+                    }
+                }
+            }
+
+            if (CancelToken.IsCancellationRequested || session.CompletedByStopCondition) return false;
+            await NextFrame(WaitPollFrames);
+        }
+        return !EndSearchIfDue(plan, recheckFeed: true);
+    }
+
+    // An announcement is a fallback destination. A kill can arrive while dismounting,
+    // waiting for chat or preparing a second teleport attempt.
+    private bool StartStillCurrent(Announcement plan)
+        => !EndSearchIfDue(plan, recheckFeed: true) && !hasPending && !conductorEnded
+        && !listener.HasPendingReview(conductor) && !RideRules.TravelBlocked()
+        && Svc.PlayerState.CurrentWorld.RowId == plan.World.Id && !LatestSearchKill(plan, out _);
 
     // Read the latest matching death again just before travelling. Changes while in transit
     // are picked up on the next pass. Only a conductor link can create a ride leg.
     private async Task<bool> TryCatchUpFromSonar(Announcement plan)
     {
         var sonar = Plugin.Instance.ARanks;
-        if (!CanUseSonar(plan) || !sonar.TryLatest(plan, DateTime.UtcNow, session.LastSonarKill, out var kill))
+        if (!CanUseSonar(plan) || !LatestSearchKill(plan, out var kill) || LifestreamIPC.Instance.IsBusy())
             return false;
 
         await HoldWhileTyping("Sonar catch-up");
@@ -62,7 +121,7 @@ internal sealed partial class AutoRide
         TakeGivenStart();
         plan = announcement ?? plan;
         if (!CanUseSonar(plan) || EndSearchIfDue(plan, recheckFeed: true)
-            || !sonar.TryLatest(plan, DateTime.UtcNow, session.LastSonarKill, out kill)) return false;
+            || !LatestSearchKill(plan, out kill) || LifestreamIPC.Instance.IsBusy()) return false;
 
         var zone = TerritoryNames.Of(kill.Zone);
         var here = Svc.ClientState.TerritoryType;
@@ -70,6 +129,7 @@ internal sealed partial class AutoRide
         var travel = kill.NeedsTravel(here, here == kill.Zone ? lifestream.CurrentInstance() : 0);
         Diag($"Ride: latest Sonar A-rank death on {plan.World.Name} in {zone}, received {kill.Received:HH:mm:ss} UTC.");
         var reached = here == kill.Zone;
+        var listeningSince = DateTime.UtcNow;
         if (travel)
         {
             progress.SetRidePhase(RidePhase.CatchingUp);
@@ -77,9 +137,14 @@ internal sealed partial class AutoRide
             if (!reached)
             {
                 Status = $"Sonar · travelling to {zone}";
-                reached = await TeleportToTerritory(kill.Zone, Vector3.Zero, CatchUpLabel, ZoneTeleportWatchdogMs);
+                // Do not retry a superseded listening map or use Return for a speculative catch-up.
+                bool StillCurrent() => CanUseSonar(plan) && !EndSearchIfDue(plan, recheckFeed: true)
+                    && LatestSearchKill(plan, out var latest) && latest.Sequence == kill.Sequence;
+                reached = await TeleportToTerritory(kill.Zone, Vector3.Zero, CatchUpLabel, ZoneTeleportWatchdogMs,
+                    attempts: 2, mayDepart: StillCurrent);
             }
-            if (reached && kill.Instance > 0 && CanUseSonar(plan) && !plan.PastTrainListingAt(DateTime.UtcNow)
+            if (reached && Svc.ClientState.TerritoryType == kill.Zone && kill.Instance > 0
+                && CanUseSonar(plan) && !EndSearchIfDue(plan, recheckFeed: true)
                 && !sonar.TryLatest(plan, DateTime.UtcNow, kill.Sequence, out _)
                 && lifestream.CurrentInstance() > 0 && lifestream.CurrentInstance() != kill.Instance)
             {
@@ -89,7 +154,13 @@ internal sealed partial class AutoRide
             progress.SetCatchUp(0, 0, 0, listening: false);
         }
 
-        if (CancelToken.IsCancellationRequested) return false;
+        if (CancelToken.IsCancellationRequested || session.CompletedByStopCondition) return false;
+        reached |= Svc.ClientState.TerritoryType == kill.Zone;
+        if (!reached && (!CanUseSonar(plan) || sonar.TryLatest(plan, DateTime.UtcNow, kill.Sequence, out _)))
+        {
+            if (session.ArrivedAtTrain) BeginWaiting();
+            return false;
+        }
         // A failed or unattuned destination must not cause a retry every frame.
         session.LastSonarKill = kill.Sequence;
         if (!reached || Svc.ClientState.TerritoryType != kill.Zone || Svc.PlayerState.CurrentWorld.RowId != plan.World.Id)
@@ -100,7 +171,9 @@ internal sealed partial class AutoRide
             return false;
         }
 
-        if (session.SonarZone != kill.Zone || travel) session.SonarListeningSince = DateTime.UtcNow;
+        // Use the start of the journey so a reviewed link received on landing is eligible.
+        // TryPickConductor also checks the actual map on which the call was received.
+        if (session.SonarZone != kill.Zone || travel) session.SonarListeningSince = listeningSince;
         session.SonarZone = kill.Zone;
         progress.SetStartTerritory(kill.Zone);
         lastFlagAtMs = Environment.TickCount64;

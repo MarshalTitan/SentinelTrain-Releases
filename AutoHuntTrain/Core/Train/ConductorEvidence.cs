@@ -23,7 +23,13 @@ internal sealed class ConductorEvidence
         internal Stop? Last;
     }
 
-    internal readonly record struct Stop(uint Zone, int Instance, float X, float Z, int Spawn, DateTime At);
+    internal readonly record struct Stop(uint Zone, int Instance, float X, float Z, int Spawn, DateTime At)
+    {
+        // Follow-up corrections update the same review after the three-second buffer.
+        internal LinkReview? Review { get; init; }
+        internal bool Usable => Review is null || (!Review.Withdrawn && !Review.CrystalOnly && !Review.KnownDead(Instance)
+            && (Review.Signal & (RankSignal.S | RankSignal.Dead)) == 0);
+    }
     private static Regex Pattern(string pattern) => new(pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     internal static bool IsInstruction(string text) => !Chatter.IsMatch(text) && Directives.IsMatch(text);
     internal static bool IsStaging(string text) => Staging.IsMatch(text);
@@ -42,7 +48,7 @@ internal sealed class ConductorEvidence
 
     internal bool HasStop(string name, uint home, DateTime at)
         => candidates.TryGetValue(Key(name, home), out var c) && c.Last is { } stop
-        && at >= stop.At && at - stop.At <= Lifetime;
+        && stop.Usable && at >= stop.At && at - stop.At <= Lifetime;
 
     internal void Hear(string name, uint home, DateTime at, string text)
     {
@@ -55,10 +61,11 @@ internal sealed class ConductorEvidence
     internal string? Observe(string name, uint home, Stop stop, float? distance, bool namesMark, string text)
     {
         // An instruction embedded in the flag itself is still only one post.
-        if (home == 0 || string.IsNullOrWhiteSpace(name) || IsChatter(text) || IsStaging(text)
+        if (!stop.Usable || home == 0 || string.IsNullOrWhiteSpace(name) || IsChatter(text) || IsStaging(text)
             || distance is not (>= 0 and <= SpawnTolerance) || stop.Spawn < 0) return null;
 
         var c = Get(name, home, stop.At);
+        if (c.Last is { Usable: false }) c.Last = null;
         if (c.Last is { } newer && newer.At > stop.At) return null;
         var directed = c.Instruction != default && stop.At - c.Instruction <= InstructionWindow
             && c.Instruction - stop.At <= TimeSpan.FromSeconds(25);

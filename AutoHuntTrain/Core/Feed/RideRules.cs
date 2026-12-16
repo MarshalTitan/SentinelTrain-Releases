@@ -12,6 +12,7 @@ internal enum RideVerdict : byte
     RideRunning,
     OutOfRegion,
     InDuty,
+    CharacterBusy,
     LifestreamBusy,
     Snoozed,
     AutoJoinOff,
@@ -43,7 +44,9 @@ internal static class RideRules
             return placement;
         }
 
-        if (announcement.IsTrain && announcement.PastTrainListingAt(DateTime.UtcNow)) return RideVerdict.TooLate;
+        var now = DateTime.UtcNow;
+        if (announcement.IsTrain ? announcement.PastTrainListingAt(now) : SRankFeedPolicy.IsExpired(announcement, now))
+            return RideVerdict.TooLate;
 
         // World Visit within the current data center is supported. Data-center travel is not: S ranks are short-lived,
         // and a transfer logs the character out, losing the active one-off run unless it receives separate persistence.
@@ -98,13 +101,20 @@ internal static class RideRules
         return RideVerdict.Rideable;
     }
 
-    private static RideVerdict EvaluateCharacter()
+    internal static bool TravelBlocked()
+        => !Svc.ClientState.IsLoggedIn || Svc.Objects.LocalPlayer is not { IsCasting: false, IsDead: false }
+        || Svc.Condition[ConditionFlag.Unconscious] || Svc.Condition[ConditionFlag.InCombat]
+        || Svc.Condition[ConditionFlag.BetweenAreas] || Svc.Condition[ConditionFlag.BetweenAreas51]
+        || InDuty();
+
+    internal static RideVerdict EvaluateCharacter()
     {
         if (InDuty())
         {
             return RideVerdict.InDuty;
         }
 
+        if (TravelBlocked()) return RideVerdict.CharacterBusy;
         return LifestreamIPC.Instance.IsBusy() ? RideVerdict.LifestreamBusy : RideVerdict.Rideable;
     }
 
@@ -192,8 +202,7 @@ internal static class RideRules
     }
 
     private static bool InDuty()
-        => Svc.Condition[ConditionFlag.BoundByDuty]
-        || Svc.Condition[ConditionFlag.BoundByDuty56]
+        => Game.Watchers.DutyWatcher.InContent()
         || Svc.Condition[ConditionFlag.InDutyQueue];
 
     public static string Explain(RideVerdict verdict) => verdict switch
@@ -201,6 +210,7 @@ internal static class RideRules
         RideVerdict.Rideable => "rideable",
         RideVerdict.RideRunning => "a ride is already running",
         RideVerdict.OutOfRegion => "it runs in another region",
+        RideVerdict.CharacterBusy => "the character is loading, casting, in combat or knocked out",
         RideVerdict.InDuty => "the character is in a duty or a duty queue",
         RideVerdict.LifestreamBusy => "Lifestream is busy",
         RideVerdict.Snoozed => "auto-join is snoozed",

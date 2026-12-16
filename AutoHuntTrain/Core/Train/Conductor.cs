@@ -8,7 +8,7 @@ internal readonly record struct ConductorIdentity(string Name, uint WorldId)
 {
     public static readonly ConductorIdentity None = new(string.Empty, 0);
 
-    public bool IsSet => Name.Length > 0;
+    public bool IsSet => WorldId != 0 && !string.IsNullOrWhiteSpace(Name);
 
     public bool Matches(in FlagPost post)
         => post.SenderWorldId == WorldId && string.Equals(post.SenderName, Name, StringComparison.OrdinalIgnoreCase);

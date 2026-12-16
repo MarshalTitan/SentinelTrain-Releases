@@ -106,7 +106,7 @@ internal sealed partial class AutoRide : AutoCommon
         this.session = session;
         this.progress = progress;
         this.listener = listener;
-        this.announcement = announcement;
+        this.announcement = session.UpdatedPlan ?? announcement;
         session.ExpectedMarkCount ??= Math.Clamp(Plugin.Instance.Configuration.ExpectedMarkCount, 0, 200);
         session.CombinedTrain |= announcement?.CombinedTrain == true;
         onPosted = OnPosted;
@@ -138,6 +138,7 @@ internal sealed partial class AutoRide : AutoCommon
                     return;
                 }
 
+                if (EndSearchIfDue(announcement ?? plan, recheckFeed: true)) return;
                 await PostLookingForGroup();
             }
 
@@ -260,14 +261,21 @@ internal sealed partial class AutoRide : AutoCommon
     private async Task<bool> TravelToAnnouncement(Announcement plan)
     {
         var group = ExpansionGroups.Name(plan.Group);
+        TakeGivenStart();
+        plan = announcement ?? plan;
+        if (EndSearchIfDue(plan, recheckFeed: !session.ResumeJourney)) return false;
         if (session.ArrivedAtTrain)
         {
+            if (Svc.PlayerState.CurrentWorld.RowId != plan.World.Id)
+            {
+                Warn("Ride: the character is no longer on the train world. Ending the paused ride.");
+                return false;
+            }
             NoteStartReached(plan);
             Diag($"Ride: already at the start of the {group} train on {plan.World.Name} from before the pause; not travelling again");
             return true;
         }
 
-        if (!session.ResumeJourney && EndSearchIfDue(plan, recheckFeed: true)) return false;
         var resumed = session.ResumeJourney;
         session.ResumeJourney = false;
         progress.SetRidePhase(RidePhase.Journey);
@@ -288,30 +296,11 @@ internal sealed partial class AutoRide : AutoCommon
             await NextFrame(WaitPollFrames);
 
         if (!hasPending && conductor.IsSet) PrimeFromRecentFlags();
-        var caughtUp = !hasPending && await TryCatchUpFromSonar(plan);
-        if (CancelToken.IsCancellationRequested || session.CompletedByStopCondition || EndSearchIfDue(plan)) return false;
-        if (caughtUp || hasPending || conductorEnded)
-        {
-            session.ArrivedAtTrain = true;
-            NoteStartReached(plan);
-            return true;
-        }
-
-        var journey = JourneyPlan.ToWorld(plan.World.Name, plan.AetheryteId, plan.TerritoryId, plan.NamesAetheryte ? plan.Instance : 0);
-        if (plan.NamesAetheryte && !await CompleteJourney(plan, group, journey, resumed: false))
-        {
-            return false;
-        }
-
-        if (!plan.NamesAetheryte && plan.NamesTerritory && !await TravelToStartZone(plan))
-        {
-            session.Outcome = RideOutcome.Abandoned;
-            session.CompletedByStopCondition = !CancelToken.IsCancellationRequested;
-            return false;
-        }
+        if (!await ReachListeningMap(plan)) return false;
+        plan = announcement ?? plan;
 
         // Shout reaches only the zone it is posted in, so a ride left where the journey ended may never hear the train.
-        if (!plan.NamesAetheryte && !plan.NamesTerritory)
+        if (!hasPending && !conductorEnded && session.SonarZone == 0 && !plan.NamesAetheryte && !plan.NamesTerritory)
         {
             Warn($"Ride: neither the relay nor the post names an aetheryte or zone this plugin can read for the {group} train on {plan.World.Name}; waiting for the first flag in {TerritoryNames.Of(Svc.ClientState.TerritoryType)}. Text: {FeedListener.Flatten(plan.Message)}");
             Svc.Chat.PrintError($"{AhtConstants.LogPrefix} {Loc.T(L.Ride.ChatNoStart)}");
@@ -377,23 +366,13 @@ internal sealed partial class AutoRide : AutoCommon
             async () =>
             {
                 var label = $"{JourneyLabel}-zone";
-                if (await HumanDelayBeforeTeleport(plan.TerritoryId, label))
+                if (await HumanDelayBeforeTeleport(plan.TerritoryId, label) && StartStillCurrent(plan))
                 {
-                    reached = await TeleportToTerritory(plan.TerritoryId, destination, label, ZoneTeleportWatchdogMs);
+                    reached = await TeleportToTerritory(plan.TerritoryId, destination, label, ZoneTeleportWatchdogMs,
+                        mayDepart: () => StartStillCurrent(plan));
                 }
             });
-        if (!reached)
-        {
-            if (!CancelToken.IsCancellationRequested)
-            {
-                Warn($"Ride: could not reach {zoneName}, the start of the train (still in territory {Svc.ClientState.TerritoryType}); the ride ends");
-                Svc.Chat.PrintError($"{AhtConstants.LogPrefix} Could not reach {zoneName}, the start of the train; the ride ends. The log has the details.");
-            }
-
-            return false;
-        }
-
-        return !plan.NamesInstance || await SwitchToInstance(plan.Instance, JourneyLabel);
+        return reached;
     }
 
     // Already in the zone there is no teleport to hesitate before.
@@ -405,6 +384,7 @@ internal sealed partial class AutoRide : AutoCommon
     private void EndOnJourney(in Announcement plan, string group, JourneyOutcome outcome)
     {
         session.Outcome = RideOutcome.Abandoned;
+        session.SearchExpired = outcome == JourneyOutcome.Overdue || plan.PastTrainListingAt(DateTime.UtcNow);
         session.CompletedByStopCondition = outcome != JourneyOutcome.Refused;
         Warn($"Ride: the journey to the {group} train on {plan.World.Name} ended with {outcome}; the ride ends");
         if (outcome is JourneyOutcome.Refused or JourneyOutcome.Overdue)
@@ -485,7 +465,9 @@ internal sealed partial class AutoRide : AutoCommon
         }
 
         await HumanDelay(HumanAction.LookingForGroup, "Ride", interrupted);
-        if (CancelToken.IsCancellationRequested || PartyOps.InParty())
+        if (CancelToken.IsCancellationRequested || hasPending || conductorEnded || PartyOps.InParty()
+            || (announcement is { } posted && (posted.World.Id != Svc.PlayerState.CurrentWorld.RowId
+                || (!session.JoinedTrain && posted.PastTrainListingAt(DateTime.UtcNow)))))
         {
             return;
         }
@@ -534,7 +516,7 @@ internal sealed partial class AutoRide : AutoCommon
             StartSource = listed.StartSource,
             EarliestStartAtUtc = listed.EarliestStartAtUtc,
         };
-        announcement = given;
+        session.UpdatedPlan = announcement = given;
         Diag($"Ride: a later post gave the start of the {ExpansionGroups.Name(given.Group)} train on {given.World.Name}: {LeadText(given)}; the ride waits for it from now on");
         if (startClockMs > 0)
         {
@@ -585,12 +567,12 @@ internal sealed partial class AutoRide : AutoCommon
                     continue;
                 }
 
-                if (announcement is { } search && !session.JoinedTrain && Environment.TickCount64 >= nextSearchPoll)
+                if (announcement is { } search && !session.JoinedTrain && SearchPollDue(Environment.TickCount64))
                 {
-                    nextSearchPoll = Environment.TickCount64 + 500;
                     if (EndSearchIfDue(search)) return;
                     if (await TryCatchUpFromSonar(search))
                     {
+                        if (!hasPending && !conductorEnded && !conductor.IsSet) PrimeFromRecentFlags();
                         BeginWaiting();
                         continue;
                     }
@@ -682,7 +664,7 @@ internal sealed partial class AutoRide : AutoCommon
 
     private void OnPosted(FlagPost post)
     {
-        if (!InRide(post) || conductorEnded) return;
+        if (CancelToken.IsCancellationRequested || !InRide(post) || conductorEnded) return;
         var active = RefreshConductor();
         if (active.IsSet)
         {
@@ -871,12 +853,15 @@ internal sealed partial class AutoRide : AutoCommon
     // Only the conductor followed can end the train or call an instance.
     private void OnSpoken(SpokenLine line)
     {
-        if (conductorEnded || (announcement is { } listed && listed.World.Id != Svc.PlayerState.CurrentWorld.RowId)) return;
+        if (CancelToken.IsCancellationRequested || conductorEnded || !Svc.ClientState.IsLoggedIn
+            || (announcement is { } listed && listed.World.Id != Svc.PlayerState.CurrentWorld.RowId)) return;
         if (!RefreshConductor().IsSet && announcement is { } plan && Svc.PlayerState.CurrentWorld.RowId == plan.World.Id
             && FlagListener.Listening(line.ChatType) && ConductorEvidence.IsInstruction(line.Text))
         {
             var now = DateTime.UtcNow;
-            if (!InPickWindow(plan, now)) return;
+            var listeningZone = session.SonarZone != 0 ? session.SonarZone : plan.TerritoryId;
+            if (!InPickWindow(plan, now) || (listeningZone != 0
+                && Svc.ClientState.TerritoryType != listeningZone)) return;
             evidence.Hear(line.SenderName, line.SenderWorldId, now, line.Text);
             var sender = new ConductorIdentity(line.SenderName, line.SenderWorldId);
             if (listener.TryLatestBy(sender, out var last) && now - last.PostedAtUtc <= TimeSpan.FromSeconds(25))
@@ -893,7 +878,7 @@ internal sealed partial class AutoRide : AutoCommon
         }
 
         var instance = InstanceHints.ParseStandalone(line.Text);
-        if (instance > 0 && (!atDetour || hasPending))
+        if (instance > 0 && (!atDetour || hasPending) && (announcement is null || session.ArrivedAtTrain || hasPending))
         {
             QueueInstanceRequest(instance, line);
         }
@@ -958,7 +943,7 @@ internal sealed partial class AutoRide : AutoCommon
 
     private bool InPickWindow(in Announcement plan, DateTime at)
         => at >= plan.EarliestStartAtUtc - PickWindowBeforeStart
-        && (!plan.StartIsGuessed || at >= startReachedAtUtc);
+        && (!plan.StartIsGuessed || at >= (session.SonarZone == 0 ? startReachedAtUtc : session.SonarListeningSince));
 
     private bool TryPickConductor(in FlagPost post)
     {
@@ -968,19 +953,19 @@ internal sealed partial class AutoRide : AutoCommon
         if (!InPickWindow(plan, post.PostedAtUtc)) return false;
         if (ExpansionOf(post.TerritoryId) is not { } expansion || ExpansionGroups.FromExpansionKind(expansion) != plan.Group)
             return false;
-        if (session.SonarZone != 0)
+        if (session.SonarZone != 0 && !session.JoinedTrain)
         {
             // The next stop can be on another map. Confirm that the call itself was heard
             // where we are listening, then require the usual independent speaker evidence.
             if (post.ObservedTerritoryId != session.SonarZone || post.PostedAtUtc < session.SonarListeningSince)
                 return false;
         }
-        else if (plan.NamesTerritory && post.TerritoryId != plan.TerritoryId
+        else if (plan.NamesTerritory && post.ObservedTerritoryId != plan.TerritoryId
             && !evidence.HasStop(post.SenderName, post.SenderWorldId, post.PostedAtUtc))
             return false;
 
         var nearest = SpawnDistance.Nearest(post.TerritoryId, HuntMarkRegistry.RankBit(HuntMarkRank.A), post.WorldX, post.WorldZ, out var spawn);
-        var stop = new ConductorEvidence.Stop(post.TerritoryId, post.Instance, post.WorldX, post.WorldZ, spawn, post.PostedAtUtc);
+        var stop = new ConductorEvidence.Stop(post.TerritoryId, post.Instance, post.WorldX, post.WorldZ, spawn, post.PostedAtUtc) { Review = post.Review };
         var reason = evidence.Observe(post.SenderName, post.SenderWorldId, stop, nearest, post.Review is { NamedA: > 0 }, post.Message);
         var distance = nearest is { } d ? $"{d:F0} yalms from nearest known A-rank spawn" : "no A-rank spawn coverage";
         RunLog.Debug($"Ride: {post.SenderName}@{post.SenderWorldId} flag in {TerritoryNames.Of(post.TerritoryId)}, {distance}; {reason ?? "waiting for corroboration"}");
@@ -1120,13 +1105,14 @@ internal sealed partial class AutoRide : AutoCommon
 
         arrivedFlag = flag;
         hasArrivedFlag = true;
-        progress.CountFlag();
+        CountFlag(flag);
         progress.SetRidePhase(RidePhase.AtFlag);
         Status = $"At the flag in {zoneName}";
         Diag($"{label}: at the flag in {zoneName}, {progress.FlagsFollowed} flag(s) followed so far ({ConditionTag()})");
         await EngageAtFlag(flag, label, zoneName);
         progress.ClearMark();
-        if (!CancelToken.IsCancellationRequested)
+        if (!CancelToken.IsCancellationRequested && !(hasPending
+            && RideSafety.IsInstanceCorrection(flag.Review, flag.Instance, pending.Review, pending.Instance)))
         {
             session.LastSettledFlagAtUtc = flag.PostedAtUtc;
         }
@@ -1396,6 +1382,15 @@ internal sealed partial class AutoRide : AutoCommon
         Status = "Ride ended";
         Diag($"Ride: all {expected} A ranks of {expansion.ShortName()} credited, {session.ExtraZoneInstances} extra zone instance(s) counted in ({session.MarksCredited} marks in all) after {progress.FlagsFollowed} flag(s); the ride ends");
         Svc.Chat.Print($"{AhtConstants.LogPrefix} All {expected} A ranks of {expansion.ShortName()} are credited; the ride ends.");
+    }
+
+    private void CountFlag(in FlagPost flag)
+    {
+        // A call correcting the instance of a stop can lead to two landings for one link.
+        if (flag.Review is null || ReferenceEquals(session.LastCountedReview, flag.Review)) return;
+        session.LastCountedReview = flag.Review;
+        progress.CountFlag();
+        session.FlagsFollowed = progress.FlagsFollowed;
     }
 
     private void BeginWaiting()

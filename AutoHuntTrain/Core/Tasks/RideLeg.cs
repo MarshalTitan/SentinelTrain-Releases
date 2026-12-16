@@ -99,7 +99,8 @@ internal sealed partial class RideLeg(FlagPost flag, string label, bool alreadyB
             await TeleportToNearestAetheryte(territoryId, flat, zoneName);
         }
 
-        if (flag.NamesInstance && !await SwitchToInstance(flag.Instance, label))
+        if (flag.NamesInstance && (!await SwitchToInstance(flag.Instance, label)
+            || !RideSafety.InstanceMatches(flag.Instance, LifestreamIPC.Instance.CurrentInstance())))
         {
             return Unreached(RideLegOutcome.InstanceUnreached);
         }
@@ -109,6 +110,12 @@ internal sealed partial class RideLeg(FlagPost flag, string label, bool alreadyB
         {
             return RideLegOutcome.Cancelled;
         }
+
+        if (Svc.ClientState.TerritoryType != territoryId
+            || Svc.PlayerState.CurrentWorld.RowId != flag.ObservedWorldId
+            || flag.Review is not { Withdrawn: false }
+            || (flag.NamesInstance && !RideSafety.InstanceMatches(flag.Instance, LifestreamIPC.Instance.CurrentInstance())))
+            return RideLegOutcome.Cancelled;
 
         var destination = SnapMarkHeight(flat) ?? flat with { Y = Svc.Objects.LocalPlayer?.Position.Y ?? 0f };
         var configuration = Plugin.Instance.Configuration;

@@ -123,7 +123,7 @@ internal sealed class RideProgress
         ExpectedMarks = expected;
     }
 
-    public void Reset()
+    public void Reset(int flagsFollowed = 0)
     {
         Phase = HuntPhase.Idle;
         RidePhase = RidePhase.None;
@@ -131,7 +131,7 @@ internal sealed class RideProgress
         ConductorSource = ConductorSource.None;
         StartTerritoryId = 0;
         SetCatchUp(0, 0, 0, false);
-        FlagsFollowed = 0;
+        FlagsFollowed = flagsFollowed;
         MarksCredited = 0;
         ExpectedMarks = 0;
         ClearFlag();

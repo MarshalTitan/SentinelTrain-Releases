@@ -78,7 +78,7 @@ internal sealed class BossModIPC
 
     public static BossModIPC Instance => instance ??= new BossModIPC();
 
-    public bool IsAvailable => setActive.HasFunction;
+    public bool IsAvailable => setActive.HasFunction && clearActive.HasFunction && getActive.HasFunction;
 
     public bool CanClearTransientStrategy => clearTransient.HasFunction;
 
@@ -87,8 +87,13 @@ internal sealed class BossModIPC
     public bool SetActive(string presetName)
         => IpcGate.Invoke(setActive.HasFunction, () => setActive.InvokeFunc(presetName), false, SetActiveFailed);
 
+    // Stopping a search or pausing a ride can happen before we have ever used BossMod.
+    // Never clear somebody else's active preset during cleanup.
     public bool ClearActive()
-        => IpcGate.Invoke(clearActive.HasFunction, clearActiveCall, false, ClearActiveFailed);
+    {
+        if (!HuntCombatPreset.IsTrainPreset(GetActive())) return false;
+        return IpcGate.Invoke(clearActive.HasFunction, clearActiveCall, false, ClearActiveFailed);
+    }
 
     public string? GetActive()
         => IpcGate.Invoke(getActive.HasFunction, getActiveCall, null, GetActiveFailed);

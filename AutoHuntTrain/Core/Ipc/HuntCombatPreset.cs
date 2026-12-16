@@ -26,6 +26,9 @@ internal static class HuntCombatPreset
     public const string Rider = "Sentinel Train (Rider)";
     public const string Dodge = "Sentinel Train (Rider Dodge)";
 
+    internal static bool IsTrainPreset(string? active)
+        => active is Name or TagName or Rider or Dodge;
+
     public const int Revision = 3;
 
     public const string MovementModule = "BossMod.Autorotation.MiscAI.NormalMovement";

@@ -6,7 +6,7 @@ namespace AutoHuntTrain.Core.Train;
 internal readonly record struct TrainOrder(DateTime Posted, DateTime Received, int Id)
 {
     internal static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(20);
-    private DateTime Linked => Posted == default || Posted > Received ? Received : Posted;
+    internal DateTime Linked => Posted == default || Posted > Received ? Received : Posted;
 
     internal bool NewerThan(TrainOrder other)
         => Linked != other.Linked ? Linked > other.Linked
@@ -14,6 +14,12 @@ internal readonly record struct TrainOrder(DateTime Posted, DateTime Received, i
 
     internal bool CanReplace(TrainOrder current, bool automatic, bool joined, bool linkPending)
         => automatic && !joined && !linkPending && NewerThan(current);
+
+    // A saved transfer belongs to one character and one live listing. A later login must
+    // never convert a rejected train into a standalone trip.
+    internal static bool CanResume(DateTime saved, DateTime start, DateTime now, ulong owner, ulong current)
+        => owner != 0 && owner == current && saved <= now && now - saved <= TimeSpan.FromMinutes(90)
+        && start != default && !Expired(start, now);
 
     internal static bool Expired(DateTime start, DateTime now)
         => now - start >= Lifetime;

@@ -5,6 +5,16 @@ Sentinel Train is an independent Dalamud API 15 hunt-train plugin maintained by 
 Based on Auto Hunt Train by XeldarAlz  
 https://gitlab.com/grindless/ffxiv-autohunttrain
 
+## Ride checks in 0.1.0.9
+
+Auto-join keeps the newest eligible train while travel is blocked. Stop dismisses the current queue until a new announcement. Sonar rechecks the latest matching A-rank death before teleporting and gives conductor links priority.
+
+Withdrawals and S-rank detours no longer count toward identifying a conductor. Instance corrections keep the reviewed link, and the rider verifies the destination before approaching. Combat checks the same live A rank at or below 95% HP and leaves other BossMod presets alone during cleanup.
+
+Pausing preserves flag progress. A saved train transfer can resume only on the same character while the listing is valid. Finish any active transfer before updating. Older saves without a character ID are discarded.
+
+For catch-up, enable **A-rank death messages** in Sonar Echo and **Catch up with Sonar** in Sentinel Train. Sonar reports select a listening map only. They cannot identify the party that killed a mark.
+
 ## Newest train and Sonar catch-up in 0.1.0.8
 
 Auto-join keeps the most recently posted train that passes the expansion, world and travel rules. An announcement from three minutes ago takes priority over one from twelve minutes ago, even if the older train departs later. Duplicate updates to a listing retain its original posting time. Superseded listings remain available for a deliberate **Ride** click. Searches end 20 minutes after the announced departure, or after the post when no departure was given. The cross-data-center minimum lead time still applies.

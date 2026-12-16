@@ -12,7 +12,7 @@ internal sealed partial class AutoRide
 {
     private protected override bool TrainTargetAllowed(MarkSighting sighting, uint nameId, uint territory)
     {
-        if (!followingFlag || atDetour || !StillOurs(followedFlag)
+        if (CancelToken.IsCancellationRequested || !followingFlag || atDetour || !StillOurs(followedFlag)
             || followedFlag.TerritoryId != territory || Svc.ClientState.TerritoryType != territory
             || (followedFlag.NamesInstance && LifestreamIPC.Instance.CurrentInstance() != followedFlag.Instance)
             || !HuntMarkRegistry.TryGet(nameId, out var mark) || HuntMarkRegistry.SpawnTerritoryOf(nameId) != territory
@@ -36,7 +36,8 @@ internal sealed partial class AutoRide
 
     private bool InRide(in FlagPost flag)
     {
-        if (flag.Review is not { Withdrawn: false } || !flag.Site.Valid || !FlagListener.Listening(flag.ChatType)
+        if (CancelToken.IsCancellationRequested || !Svc.ClientState.IsLoggedIn
+            || flag.Review is not { Withdrawn: false } || !flag.Site.Valid || !FlagListener.Listening(flag.ChatType)
             || flag.ObservedWorldId != Svc.PlayerState.CurrentWorld.RowId
             || flag.PostedAtUtc <= session.LastSettledFlagAtUtc || flag.PostedAtUtc > DateTime.UtcNow
             || !float.IsFinite(flag.MapX) || !float.IsFinite(flag.MapY)
@@ -45,7 +46,7 @@ internal sealed partial class AutoRide
         if (announcement is not { } plan) return true;
         if (plan.World.Id != flag.ObservedWorldId) return false;
         if (!session.JoinedTrain && plan.PastTrainListingAt(DateTime.UtcNow)) return false;
-        return flag.PostedAtUtc >= plan.EarliestStartAtUtc - PickWindowBeforeStart || plan.StartIsGuessed;
+        return flag.PostedAtUtc >= (plan.StartIsGuessed ? plan.Order.Linked : plan.EarliestStartAtUtc - PickWindowBeforeStart);
     }
 
     private RideStop Inspect(in FlagPost flag) => Inspect(flag, out _);
@@ -105,14 +106,16 @@ internal sealed partial class AutoRide
         Diag($"{label}: {zone} {(detour ? "S detour" : "shared spawn without A confirmation")}. Only a direct aetheryte is allowed.");
         if (!ZoneAetherytes.TryFindNearest(flag.TerritoryId, point, out var crystal)
             || !StillOurs(flag) || hasPending || conductorEnded
-            || !await TravelToPlannedAetheryte(crystal.Id, label, anywhereInZone: false)
+            || !await TravelToPlannedAetheryte(crystal.Id, label, anywhereInZone: false,
+                mayDepart: () => !hasPending && !conductorEnded && StillOurs(flag) && Inspect(flag) != RideStop.Reject)
             || CancelToken.IsCancellationRequested || Svc.ClientState.TerritoryType != flag.TerritoryId)
         {
             Diag($"{label}: no confirmed direct landing in {zone}. Waiting for another flag.");
             return false;
         }
         if (!StillOurs(flag) || hasPending || conductorEnded) return false;
-        if (flag.NamesInstance && !await SwitchToInstance(flag.Instance, label)) return false;
+        if (flag.NamesInstance && (!await SwitchToInstance(flag.Instance, label)
+            || !RideSafety.InstanceMatches(flag.Instance, LifestreamIPC.Instance.CurrentInstance()))) return false;
         if (!await WaitUntilTimed(() => Svc.ClientState.TerritoryType == flag.TerritoryId
             && WithinReach(crystal.Position, AtAetheryteMeters), 10_000, label)) return false;
         if (CancelToken.IsCancellationRequested || hasPending || conductorEnded || !StillOurs(flag)) return false;
@@ -135,7 +138,7 @@ internal sealed partial class AutoRide
         {
             holdStatus = $"S detour · waiting at {crystal.Name} for the next train link";
             Diag($"{label}: S detour in {zone}. Staying at {crystal.Name} for the next link.");
-            progress.CountFlag();
+            CountFlag(flag);
         }
         return false;
     }

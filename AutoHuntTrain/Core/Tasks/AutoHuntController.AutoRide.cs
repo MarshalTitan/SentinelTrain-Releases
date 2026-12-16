@@ -1,3 +1,5 @@
+using AutoHuntTrain.Core.Ipc;
+using AutoHuntTrain.Core.External;
 using AutoHuntTrain.Core.Feed;
 using AutoHuntTrain.Core.Train;
 
@@ -14,7 +16,9 @@ internal sealed partial class AutoHuntController
     private long nextFeedEvaluationAtMs;
     private readonly TrainQueue trainQueue = new();
     internal Announcement? QueuedTrain { get; private set; }
-    private int autoRideRefusedId;
+    private int refusedReportId;
+    private int delayedTrainId;
+    private long retryAfterMs;
     private int nextTakenSlot;
     private int autoRideHoldBelowId;
 
@@ -22,7 +26,8 @@ internal sealed partial class AutoHuntController
     // instead of taking the next one in the list a second later.
     public void StopByPlayer()
     {
-        var riding = Running || Plugin.Instance.ConductorBoard.Active;
+        var riding = Running || Settling || QueuedTrain.HasValue || Plugin.Instance.ConductorBoard.Active;
+        QueuedTrain = null;
         Stop();
         if (!riding || !Plugin.Instance.Configuration.IsAutoJoinActive())
         {
@@ -30,6 +35,7 @@ internal sealed partial class AutoHuntController
         }
 
         autoRideHoldBelowId = Plugin.Instance.Feed.NextId;
+        Plugin.Instance.Feed.RetireListedTrains();
         Diag("Auto-join: the player stopped the ride; waiting for a train announced from now on.");
         ECommons.DalamudServices.Svc.Chat.Print($"{AhtConstants.LogPrefix} Auto-join will wait for the next train announced from now on.");
     }
@@ -43,7 +49,7 @@ internal sealed partial class AutoHuntController
     // Whether auto-join leaves this train alone whatever the rules say: taken already, refused at its start, or
     // announced before the player's last Stop.
     public bool AutoJoinSkips(int announcementId)
-        => announcementId < autoRideHoldBelowId || announcementId == autoRideRefusedId || WasTaken(announcementId);
+        => announcementId < autoRideHoldBelowId || announcementId == refusedReportId || WasTaken(announcementId);
 
     private bool WasTaken(int announcementId)
     {
@@ -75,14 +81,23 @@ internal sealed partial class AutoHuntController
 
         if (QueuedTrain is { } next)
         {
-            if (RideRules.EvaluateAuto(next, nowUtc, out _) != RideVerdict.Rideable) return;
+            // A busy provider or loading character is temporary. Only RideAnnouncement consumes
+            // the listing. A last-moment refusal backs off for this ID, never for a newer train.
+            if ((next.Id == delayedTrainId && now < retryAfterMs)
+                || RideRules.EvaluateAuto(next, nowUtc, out _) != RideVerdict.Rideable
+                || !ReadyToDispatch()) return;
+
             Diag($"Auto-join selected the latest {ExpansionGroups.Name(next.Group)} announcement on {next.World.Name}.");
-            if (!StartRide(next, automatic: true))
+            if (StartRide(next, automatic: true))
             {
-                autoRideRefusedId = next.Id;
-                Plugin.Instance.Feed.RetireTrains(next, includeSelected: true);
+                QueuedTrain = null;
+                delayedTrainId = 0;
             }
-            QueuedTrain = null;
+            else
+            {
+                delayedTrainId = next.Id;
+                retryAfterMs = now + 10_000;
+            }
             return;
         }
 
@@ -94,10 +109,16 @@ internal sealed partial class AutoHuntController
             var report = feed[i];
             if (!report.IsSRank || AutoJoinSkips(report.Id)
                 || RideRules.EvaluateAuto(report, nowUtc, out _) != RideVerdict.Rideable) continue;
-            if (!StartSRank(report)) autoRideRefusedId = report.Id;
+            if (!ReadyToDispatch()) return;
+            if (!StartSRank(report)) refusedReportId = report.Id;
             return;
         }
     }
+
+    private static bool ReadyToDispatch()
+        => ExternalPlugins.AllRequiredReady() && NativeWorkflowPeers.Idle()
+        && LifestreamIPC.Instance.IsAvailable && NavmeshIPC.Instance.KnownRunning() == false
+        && !NavmeshIPC.Instance.IsPathfinding();
 
     private Announcement? NewestTrain(DateTime nowUtc)
     {

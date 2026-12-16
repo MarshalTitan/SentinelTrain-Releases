@@ -100,6 +100,8 @@ internal static class TrainTexts
     public static string Verdict(RideVerdict verdict) => Loc.T(verdict switch
     {
         RideVerdict.OutOfRegion => L.Feed.VerdictOutOfRegion,
+        RideVerdict.CharacterBusy => L.Feed.VerdictCharacterBusy,
+        RideVerdict.TooLate => L.Feed.VerdictExpired,
         RideVerdict.InDuty => L.Feed.VerdictInDuty,
         RideVerdict.LifestreamBusy => L.Feed.VerdictLifestreamBusy,
         RideVerdict.RideRunning => L.Feed.VerdictRideRunning,

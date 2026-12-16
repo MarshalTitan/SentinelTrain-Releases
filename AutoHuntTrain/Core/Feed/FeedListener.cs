@@ -110,6 +110,17 @@ internal sealed class FeedListener : IDisposable
 
     // Leave the cards available for a deliberate manual Ride. Persist the decision with each card
     // so a plugin reload or data-center transfer cannot turn a skipped train back into a queue.
+    internal void RetireListedTrains()
+    {
+        for (var i = 0; i < count; i++)
+        {
+            if (!items[i].IsTrain || items[i].AutoJoinRetired) continue;
+            items[i] = items[i] with { AutoJoinRetired = true };
+            version++;
+        }
+        SaveIfChanged();
+    }
+
     internal void RetireTrains(in Announcement selected, bool includeSelected)
     {
         for (var i = 0; i < count; i++)
@@ -404,7 +415,7 @@ internal sealed class FeedListener : IDisposable
         return AnnouncementBody.TryReadCoordinates(text, out var written) ? written : null;
     }
 
-    // A conductor named without a world, or with one the client does not know, is taken to be from the train's world.
+    // Only an omitted world defaults to the train world. Never assign an unrecognized visitor to a local namesake.
     private static ConductorIdentity ReadConductor(string text, in WorldInfo trainWorld)
     {
         if (!AnnouncementText.TryReadConductor(text, out var name, out var worldName))
@@ -413,9 +424,10 @@ internal sealed class FeedListener : IDisposable
         }
 
         var world = trainWorld;
-        if (worldName.Length > 0 && !Worlds.TryFind(worldName, out world))
+        if (worldName.Length > 0 && (!Worlds.TryFind(worldName, out world)
+            || !string.Equals(world.Name, worldName, StringComparison.OrdinalIgnoreCase)))
         {
-            world = trainWorld;
+            return ConductorIdentity.None;
         }
 
         return new ConductorIdentity(name, world.Id);
@@ -652,7 +664,7 @@ internal sealed class FeedListener : IDisposable
         version++;
     }
 
-    // A guessed start counts from the end of its grace, so a later post can still give the start of a train listed so.
+    // Display grace never extends the time a train remains rideable.
     private static bool IsExpired(in Announcement announcement, DateTime nowUtc)
         => announcement.IsSRank
             ? SRankFeedPolicy.IsExpired(announcement, nowUtc)

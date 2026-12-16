@@ -39,6 +39,8 @@ internal static partial class L
         public static readonly LocString InProgress = new("feed.inProgress", "In progress");
 
         public static readonly LocString VerdictOutOfRegion = new("feed.verdict.outOfRegion", "This train runs in another region");
+        public static readonly LocString VerdictCharacterBusy = new("feed.verdict.characterBusy", "Wait until the character is alive, loaded, out of combat and finished casting");
+        public static readonly LocString VerdictExpired = new("feed.verdict.expired", "This listing has expired");
         public static readonly LocString VerdictInDuty = new("feed.verdict.inDuty", "Leave the duty or its queue first");
         public static readonly LocString VerdictLifestreamBusy = new("feed.verdict.lifestreamBusy", "Lifestream is busy with something else");
         public static readonly LocString VerdictRideRunning = new("feed.verdict.rideRunning", "A ride is already running");

@@ -7,6 +7,17 @@
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
     <PackageReference Include="xunit" Version="2.9.3" />
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
+    <Compile Include="../../AutoHuntTrain/Core/Travel/JourneyPlan.cs" Link="JourneyPlan.cs" />
+    <Compile Include="../../AutoHuntTrain/ConfigEnums.cs" Link="ConfigEnums.cs" />
+    <Compile Include="../../AutoHuntTrain/Configuration.Feed.cs" Link="Configuration.Feed.cs" />
+    <Compile Include="../../AutoHuntTrain/Core/Feed/Announcement.cs" Link="Announcement.cs" />
+    <Compile Include="../../AutoHuntTrain/Core/Feed/AnnouncementKind.cs" Link="AnnouncementKind.cs" />
+    <Compile Include="../../AutoHuntTrain/Core/Feed/RideRules.cs" Link="RideRules.cs" />
+    <Compile Include="../../AutoHuntTrain/Core/Feed/SRankFeedPolicy.cs" Link="SRankFeedPolicy.cs" />
+    <Compile Include="../../AutoHuntTrain/Core/Feed/StartSource.cs" Link="StartSource.cs" />
+    <Compile Include="../../AutoHuntTrain/Core/Stats/RideOutcome.cs" Link="RideOutcome.cs" />
+    <Compile Include="../../AutoHuntTrain/Core/Tasks/AutoHuntController.AutoRide.cs" Link="AutoHuntController.AutoRide.cs" />
+    <Compile Include="../../AutoHuntTrain/Core/Tasks/AutoRide.CatchUp.cs" Link="AutoRide.CatchUp.cs" />
     <Compile Include="../../AutoHuntTrain/Core/Train/TrainSearch.cs" Link="TrainSearch.cs" />
     <Compile Include="../../AutoHuntTrain/Core/Train/RideSafety.cs" Link="RideSafety.cs" />
     <Compile Include="../../AutoHuntTrain/Core/Marks/HuntMarkRank.cs" Link="HuntMarkRank.cs" />
