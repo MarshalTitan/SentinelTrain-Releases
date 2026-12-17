@@ -5,6 +5,9 @@ using Dalamud.Game.ClientState.Objects.Types;
 using AutoHuntTrain.Core.Travel;
 using AutoHuntTrain.Core.Train;
 using Dalamud.Game.Chat;
+using Dalamud.Game;
+using Lumina.Excel.Sheets;
+using System.Threading;
 using Dalamud.Game.Text;
 using Dalamud.Game.Text.SeStringHandling.Payloads;
 using Dalamud.Plugin.Services;
@@ -18,6 +21,45 @@ internal sealed class ARankMonitor : IDisposable
     internal ARankReportLog Log { get; } = new();
     private readonly TrainKillLog kills = new();
     private readonly LocalMarkWatch local = new();
+    private readonly FaloopGuest guest = new();
+    private Dictionary<string, HuntMark>? englishMarks;
+    private string? windowStatus;
+    internal string GuestStatus => Plugin.Instance.Configuration.UseFaloopCatchUp
+        ? guest.Status + windowStatus : "Faloop catch-up is off.";
+
+    internal bool PollFaloop(in Announcement plan, DateTime now, CancellationToken cancel)
+    {
+        if (!Plugin.Instance.Configuration.UseFaloopCatchUp) return false;
+        var waiting = guest.Poll(plan, now, cancel, out var rows);
+        if (waiting) windowStatus = null;
+        if (rows == null) return waiting;
+        try
+        {
+            englishMarks ??= IndexEnglishMarks();
+            if (FaloopWindows.Import(rows, englishMarks, plan, kills)) ++SightingVersion;
+            windowStatus = " No recent matching A-rank reset.";
+            if (kills.Latest(plan, now, 0, out var latest, sonar: false) && latest.Source == MapReport.Faloop)
+                windowStatus = $" {HuntMarkRegistry.NameOf(latest.Mark)} · {TerritoryNames.Of(latest.Zone)} · {latest.Received:HH:mm:ss} UTC.";
+        }
+        catch (Exception)
+        {
+            windowStatus = " Could not match resets to game data.";
+        }
+        return false;
+    }
+
+    private static Dictionary<string, HuntMark> IndexEnglishMarks()
+    {
+        var sheet = Svc.Data.GetExcelSheet<BNpcName>(ClientLanguage.English);
+        var result = new Dictionary<string, HuntMark>(StringComparer.Ordinal);
+        foreach (var mark in HuntMarkRegistry.Marks)
+        {
+            if (mark.Rank != HuntMarkRank.A || HuntMarkRegistry.SpawnTerritoryOf(mark.NameId) == 0) continue;
+            var key = FaloopWindows.Key(GameText.NpcName(sheet, mark.NameId));
+            if (key.Length > 0 && !result.TryAdd(key, mark)) result[key] = default;
+        }
+        return result;
+    }
     internal int SightingVersion { get; private set; }
     internal string ChatStatus { get; private set; } = "Waiting for a Sonar A-rank message.";
     internal bool ReceivedDeath { get; private set; }
@@ -25,7 +67,7 @@ internal sealed class ARankMonitor : IDisposable
     internal void ClearLocalWatch() => local.Clear();
 
     // Called from the ledger's existing scan, including while the rider follows manually.
-    // A local observation never grants player credit or starts a Sonar catch-up journey.
+    // A witnessed death can corroborate the next departure. It never grants player credit.
     internal void ObserveLocal(IBattleNpc npc, uint world, uint zone, long now)
     {
         var name = npc.NameId;
@@ -40,6 +82,8 @@ internal sealed class ARankMonitor : IDisposable
     {
         if (actor == 0 || !Worlds.TryFindById(world, out var info) || !HuntMarkRegistry.TryGet(name, out var mark)
             || mark.Rank != HuntMarkRank.A || HuntMarkRegistry.SpawnTerritoryOf(name) != zone) return;
+        if (kills.RecordMap(world, zone, Math.Max(instance, 0), name, mark.Expansion, DateTime.UtcNow, MapReport.Local))
+            ++SightingVersion;
         Log.Add(new ARankReport(world, info.Name, zone, instance > 0 ? instance : null, name,
             HuntMarkRegistry.NameOf(name), DateTimeOffset.UtcNow, actor, Sonar: false));
     }
@@ -47,7 +91,8 @@ internal sealed class ARankMonitor : IDisposable
     internal bool TryLatest(in Announcement plan, DateTime now, long after, out TrainKill kill)
     {
         kill = default;
-        if (!plan.IsTrain || !Plugin.Instance.Configuration.UseSonarCatchUp) return false;
+        if (!plan.IsTrain) return false;
+        var settings = Plugin.Instance.Configuration;
         var expansion = ExpansionGroups.ToExpansionKind(plan.Group);
         if (!plan.CombinedTrain && !expansion.HasValue && plan.NamesTerritory)
         {
@@ -55,11 +100,15 @@ internal sealed class ARankMonitor : IDisposable
             if (expansion is not (ExpansionKind.ARR or ExpansionKind.HW or ExpansionKind.SB)) return false;
         }
 
-        return kills.Latest(plan, now, after, out kill, expansion);
+        return kills.Latest(plan, now, after, out kill, expansion, settings.UseSonarCatchUp, settings.UseFaloopCatchUp);
     }
 
     internal ARankMonitor() => Svc.Chat.ChatMessage += OnChat;
-    public void Dispose() => Svc.Chat.ChatMessage -= OnChat;
+    public void Dispose()
+    {
+        Svc.Chat.ChatMessage -= OnChat;
+        guest.Dispose();
+    }
 
     private void OnChat(IHandleableChatMessage chat)
     {
@@ -116,7 +165,7 @@ internal sealed class ARankMonitor : IDisposable
         var site = new RideSite(world.Id, territory, link.Map.RowId, instance ?? 0, link.RawX / 1000f, link.RawY / 1000f);
         var now = DateTime.UtcNow;
         Reports.Add(site, rank, dead, now, identified.NameId);
-        if (!dead && rank == HuntMarkRank.A) ++SightingVersion;
+        if (rank == HuntMarkRank.A) ++SightingVersion;
         kills.Record(site, identified.NameId, identified.Expansion, rank, dead, now);
     }
 }

@@ -41,5 +41,5 @@ internal sealed partial class MoveOp(Func<MoveOp, Task> body) : AutoTask
     public Task Interact(IGameObject gameObject, Func<bool>? waitUntil, UiSkipOptions skip)
         => InteractWith(gameObject, waitUntil, skip);
 
-    public Task DismountNow() => Dismount();
+    public Task DismountNow(bool floorVerified = false) => Dismount(floorVerified);
 }

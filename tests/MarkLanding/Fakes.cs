@@ -120,7 +120,7 @@ namespace AutoHuntTrain.Core.Tasks
 
         private CancellationToken CancelToken => Cancellation.Token;
 
-        internal Task<bool> Land(Vector3 around, float standOff) => LandAndDismount(around, standOff, "test");
+        internal Task<bool> Land(Vector3 around, float standOff, bool directOnly = false) => LandAndDismount(around, standOff, "test", directOnly);
 
         private async Task<bool> RunCancellable(MoveOp operation, int timeout, string scope, Func<bool> abort)
         {
@@ -133,8 +133,10 @@ namespace AutoHuntTrain.Core.Tasks
             return true;
         }
 
-        private Task<bool> DismountViaOp(string scope, int timeout, Func<bool>? abort = null)
+        internal bool Direct;
+        private Task<bool> DismountViaOp(string scope, int timeout, Func<bool>? abort = null, bool floorVerified = false)
         {
+            Direct = floorVerified;
             descents++;
             if (descents >= LandsOnAttempt)
             {

@@ -1,3 +1,6 @@
+using System.Text.Json;
+using AutoHuntTrain.Core.Feed;
+using AutoHuntTrain.Core.Travel;
 using AutoHuntTrain.Core.Marks;
 using AutoHuntTrain.Core.Train;
 using Xunit;
@@ -67,6 +70,69 @@ public sealed class TrainSearchTests
         Assert.True(TrainOrder.Expired(start, Now));
         Assert.True(log.Latest(6, ExpansionKind.DT, start, start, Now.AddTicks(-1), 0, out _));
         Assert.False(log.Latest(6, ExpansionKind.DT, start, start, Now, 0, out _));
+    }
+
+    [Fact]
+    public void GuestWindowsMatchTheWorldAndGameNamesAndUseOnlyCurrentUtcResets()
+    {
+        using var json = JsonDocument.Parse("""
+            {"data":{"status":{"windows":[
+              {"worldId2":"cuchulainn","mobId2":"cats_eye","num":1,"startedAt":"2026-12-17T19:29:22Z"},
+              {"worldId2":"cuchulainn","mobId2":"sally_the_sweeper","num":1,"startedAt":"2026-12-17T19:27:37Z"},
+              {"worldId2":"cuchulainn","mobId2":"arch_eta","startedAt":"2026-12-17T19:29:40Z"},
+              {"worldId2":"cuchulainn","mobId2":"yilan","startedAt":"2026-12-17T19:29:49Z"},
+              {"worldId2":"cuchulainn","mobId2":"unknown","startedAt":"2026-12-17T19:29:52Z"},
+              {"worldId2":"other","mobId2":"queen_hawk","startedAt":"2026-12-17T19:29:54Z"},
+              {"worldId2":"cuchulainn","mobId2":"queen_hawk","startedAt":"2026-12-17T19:12:33Z"},
+              {"worldId2":"cuchulainn","mobId2":"queen_hawk","startedAt":"2026-12-17T19:31:33Z"},
+              {"worldId2":"cuchulainn","mobId2":"queen_hawk","prevStartedAt":"2026-12-17T19:29:55Z"},
+              {"worldId2":"cuchulainn","mobId2":"queen_hawk","zoneInstance":14,"startedAt":"2026-12-17T19:29:56Z"},
+              {"worldId2":"cuchulainn","mobId2":"queen_hawk","startedAt":"invalid"},
+              null
+            ]}}}
+            """);
+        var now = new DateTime(2026, 12, 17, 19, 30, 0, DateTimeKind.Utc);
+        var rows = FaloopWindows.Read(json.RootElement, "Cuchulainn", now);
+        Assert.Equal(5, rows.Count);
+        var marks = new Dictionary<string, HuntMark>
+        {
+            [FaloopWindows.Key("Cat's Eye")] = new(1, HuntMarkRank.A, 1192, ExpansionKind.DT),
+            [FaloopWindows.Key("Sally the Sweeper")] = new(2, HuntMarkRank.A, 1192, ExpansionKind.DT),
+            [FaloopWindows.Key("Arch Eta")] = new(3, HuntMarkRank.S, 1192, ExpansionKind.DT),
+            [FaloopWindows.Key("Yilan")] = new(4, HuntMarkRank.A, 957, ExpansionKind.EW)
+        };
+        var start = now.AddMinutes(-18);
+        var plan = new Announcement(1, start, start, new WorldInfo(6), ExpansionGroup.Dawntrail, start, 0, 1187, 0, null, default, "");
+        Assert.True(FaloopWindows.Import(rows, marks, plan, log));
+        Assert.False(FaloopWindows.Import(rows, marks, plan, log));
+        Assert.True(log.Latest(plan, now, 0, out var report, sonar: false));
+        Assert.Equal(1u, report.Mark);
+        Assert.Equal(MapReport.Faloop, report.Source);
+        Assert.Equal(now.AddSeconds(-38), report.Received);
+        Assert.Equal(0, report.Instance);
+        Assert.Equal(1192u, report.Zone);
+        Assert.False(log.Latest(plan, now, 0, out _, faloop: false));
+        Assert.False(log.Latest(plan, now, report.Sequence, out _));
+        Assert.False(log.Latest(plan with { StartAtUtc = now.AddSeconds(-5) }, now, 0, out _));
+    }
+
+    [Fact]
+    public void DelayedGuestSnapshotCannotUndoNewerSonarOrLocalEvidence()
+    {
+        Kill(Next, 2, -15);
+        Assert.True(Find(out var live));
+        log.RecordMap(6, 1187, 0, 1, ExpansionKind.DT, Now.AddSeconds(-45), MapReport.Faloop);
+        Assert.False(Find(out _, live.Sequence));
+        Assert.True(Find(out var stillLatest));
+        Assert.Equal(live, stillLatest);
+        log.RecordMap(6, 1189, 0, 3, ExpansionKind.DT, Now.AddSeconds(-5), MapReport.Local);
+        Assert.True(Find(out var local, live.Sequence));
+        Assert.True(local.SupportsDeparture(6, 1189, 0, Now));
+        Assert.False(local.SupportsDeparture(7, 1189, 0, Now));
+        Assert.False(local.SupportsDeparture(6, 1188, 0, Now));
+        Assert.False(local.SupportsDeparture(6, 1189, 1, Now));
+        Assert.False(local.SupportsDeparture(6, 1189, 0, Now.AddSeconds(-6)));
+        Assert.False(local.SupportsDeparture(6, 1189, 0, Now.AddSeconds(41)));
     }
 
     [Fact]

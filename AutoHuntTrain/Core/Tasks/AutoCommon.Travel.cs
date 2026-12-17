@@ -11,7 +11,7 @@ public abstract partial class AutoCommon
 {
     private const int TravelTeleportWatchdogMs = 60_000;
     private const int TravelNavmeshWaitMs = 60_000;
-    private const int TravelNavmeshPollFrames = 60;
+    private const int TravelNavmeshPollFrames = 6;
     private const int TravelPlayerReadyWaitMs = 30_000;
     private const int TravelBaseBudgetMs = 60_000;
     private const int TravelMaxBudgetMs = 900_000;
@@ -276,7 +276,8 @@ public abstract partial class AutoCommon
                 return true;
             }
 
-            if (!canRemount || !FreeToMount() || Svc.Condition[ConditionFlag.Mounted] || DistanceTo(target) <= MountMinMeters)
+            if (!canRemount || !FreeToMount() || Svc.Condition[ConditionFlag.Mounted] || (DistanceTo(target) <= MountMinMeters
+                && (this is not RideLeg || !FlightAccess.IsAvailableIn(Svc.ClientState.TerritoryType))))
             {
                 return false;
             }
@@ -307,7 +308,10 @@ public abstract partial class AutoCommon
 
         Diag($"{scope}: going {plan.Mode}, {DistanceTo(target):F0}m to go");
         var startedAt = Environment.TickCount64;
-        var operation = new MoveOp(move => move.MoveInZone(plan.Target, MovementFor(plan.Mode, plan.ToleranceFor(arriveWithin)), StopCondition));
+        var movement = MovementFor(plan.Mode, plan.ToleranceFor(arriveWithin));
+        if (this is RideLeg && plan.Mode == LegMode.Flight)
+            movement = movement.WithOptions(movement.Movement | MovementOptions.TakeOffFirst);
+        var operation = new MoveOp(move => move.MoveInZone(plan.Target, movement, StopCondition));
         var completed = await RunCancellable(operation, watchdogMs, scope, AbortIfStalled);
         if (remount)
         {
@@ -651,6 +655,33 @@ public abstract partial class AutoCommon
         }
 
         return target;
+    }
+
+    // The destination instance is settled. Start the same roulette used by Navigate
+    // while the zone mesh loads, even if the next flag has not been posted yet.
+    private protected async Task MountOnArrival(uint territory, uint world, Func<bool>? interrupted = null)
+    {
+        if (territory == 0 || world == 0 || !TerritoryAllowsMount(territory)) return;
+        var until = Environment.TickCount64 + 1500;
+        var sent = false;
+        while (!CancelToken.IsCancellationRequested && Environment.TickCount64 < until
+            && Svc.PlayerState.CurrentWorld.RowId == world && Svc.ClientState.TerritoryType == territory
+            && !Svc.Condition[ConditionFlag.Mounted] && !Svc.Condition[ConditionFlag.RidingPillion]
+            && !Svc.Condition[ConditionFlag.Unconscious] && !Svc.Condition[ConditionFlag.InFlight] && FreeToMount())
+        {
+            if (!sent)
+            {
+                if (interrupted?.Invoke() == true || Svc.Objects.LocalPlayer is { IsDead: true }
+                    || (Plugin.Instance.Configuration.PauseWhileTyping && Game.TextInputFocus.Active())) return;
+                if (PlayerReady() && !LifestreamIPC.Instance.IsBusy() && MoveOp.TryMountOnArrival())
+                {
+                    sent = true;
+                    until = Environment.TickCount64 + 3200;
+                    Diag("Ride: mounting on arrival at the aetheryte.");
+                }
+            }
+            await NextFrame(3);
+        }
     }
 
     private static bool PlayerReady()

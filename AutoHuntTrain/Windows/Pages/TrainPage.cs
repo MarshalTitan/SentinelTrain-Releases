@@ -77,8 +77,10 @@ internal sealed class TrainPage
     private void DrawReports(Plugin plugin)
     {
         spawns.Draw();
-        if (!ImGui.CollapsingHeader("A-rank death reports · Local and Sonar")) return;
+        if (!ImGui.CollapsingHeader("A-rank reports · Local, Sonar and Faloop")) return;
         var recent = plugin.ARanks.Log.Recent(DateTimeOffset.UtcNow);
+        if (ImGui.Button("Faloop A ranks")) UrlActions.OpenInBrowser("https://faloop.app/a");
+        ImGui.TextWrapped(plugin.ARanks.GuestStatus);
         ImGui.TextWrapped(plugin.ARanks.ChatStatus);
         if (!plugin.ARanks.ReceivedDeath)
             ImGui.TextWrapped("/sonarconfig → Hunts → Chat Reports Configuration. Enable Show reports in game chat and Show death reports. Select Echo.");

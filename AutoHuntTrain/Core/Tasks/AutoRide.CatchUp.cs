@@ -12,7 +12,7 @@ namespace AutoHuntTrain.Core.Tasks;
 
 internal sealed partial class AutoRide
 {
-    private const string CatchUpLabel = "sonar-catch-up";
+    private const string CatchUpLabel = "train-catch-up";
     private long nextSearchPoll;
 
     // A manual selection stays pinned. A new announcement can replace an automatic search only
@@ -73,6 +73,14 @@ internal sealed partial class AutoRide
             TakeGivenStart();
             plan = announcement ?? plan;
             if (EndSearchIfDue(plan) || Svc.PlayerState.CurrentWorld.RowId != plan.World.Id) return false;
+            // Give a late Ride one bounded guest lookup before committing to the
+            // advertised start. The framework and conductor listener keep running.
+            if (CanUseSonar(plan) && Plugin.Instance.ARanks.PollFaloop(plan, DateTime.UtcNow, CancelToken))
+            {
+                Status = "Checking recent A-rank reports";
+                await NextFrame(WaitPollFrames);
+                continue;
+            }
             if (LatestSearchKill(plan, out _))
             {
                 if (await TryCatchUpFromSonar(plan)) break;
@@ -80,6 +88,7 @@ internal sealed partial class AutoRide
             else if (StartStillCurrent(plan))
             {
                 if (!plan.NamesAetheryte && !plan.NamesTerritory) break;
+                var from = Svc.ClientState.TerritoryType;
                 var reached = plan.NamesAetheryte
                     ? await TravelToPlannedAetheryte(plan.AetheryteId, JourneyLabel, anywhereInZone: true,
                         mayDepart: () => StartStillCurrent(plan))
@@ -87,7 +96,12 @@ internal sealed partial class AutoRide
                 if (StartStillCurrent(plan))
                 {
                     if (reached && (!plan.NamesInstance || await SwitchToInstance(plan.Instance, JourneyLabel,
-                            () => StartStillCurrent(plan)))) break;
+                            () => StartStillCurrent(plan))))
+                    {
+                        if (from != Svc.ClientState.TerritoryType || plan.NamesInstance)
+                            await MountOnArrival(Svc.ClientState.TerritoryType, plan.World.Id, () => !StartStillCurrent(plan));
+                        break;
+                    }
                     if (StartStillCurrent(plan))
                     {
                         EndOnJourney(plan, ExpansionGroups.Name(plan.Group), reached ? JourneyOutcome.InstanceUnreached : JourneyOutcome.AetheryteUnreached);
@@ -114,10 +128,12 @@ internal sealed partial class AutoRide
     private async Task<bool> TryCatchUpFromSonar(Announcement plan)
     {
         var sonar = Plugin.Instance.ARanks;
-        if (!CanUseSonar(plan) || !LatestSearchKill(plan, out var kill) || LifestreamIPC.Instance.IsBusy())
+        if (!CanUseSonar(plan)) return false;
+        sonar.PollFaloop(plan, DateTime.UtcNow, CancelToken);
+        if (!LatestSearchKill(plan, out var kill) || LifestreamIPC.Instance.IsBusy())
             return false;
 
-        await HoldWhileTyping("Sonar catch-up");
+        await HoldWhileTyping("train catch-up");
         if (!CanUseSonar(plan) || !await HumanDelayBeforeTeleport(kill.Zone, CatchUpLabel)) return false;
         TakeGivenStart();
         plan = announcement ?? plan;
@@ -128,7 +144,7 @@ internal sealed partial class AutoRide
         var here = Svc.ClientState.TerritoryType;
         var lifestream = LifestreamIPC.Instance;
         var travel = kill.NeedsTravel(here, here == kill.Zone ? lifestream.CurrentInstance() : 0);
-        Diag($"Ride: latest Sonar A-rank death on {plan.World.Name} in {zone}, received {kill.Received:HH:mm:ss} UTC.");
+        Diag($"Ride: latest {kill.Source} A-rank report on {plan.World.Name} in {zone} at {kill.Received:HH:mm:ss} UTC.");
         var reached = here == kill.Zone;
         var listeningSince = DateTime.UtcNow;
         if (travel)
@@ -140,7 +156,7 @@ internal sealed partial class AutoRide
             progress.SetCatchUp(kill.Zone, 0, 0, listening: false);
             if (!reached)
             {
-                Status = $"Sonar · travelling to {zone}";
+                Status = $"{kill.Source} · travelling to {zone}";
                 reached = await TeleportToTerritory(kill.Zone, Vector3.Zero, CatchUpLabel, ZoneTeleportWatchdogMs,
                     attempts: 2, mayDepart: StillCurrent);
             }
@@ -166,12 +182,14 @@ internal sealed partial class AutoRide
         session.LastSonarKill = kill.Sequence;
         if (!reached || Svc.ClientState.TerritoryType != kill.Zone || Svc.PlayerState.CurrentWorld.RowId != plan.World.Id)
         {
-            Warn($"Ride: could not reach the Sonar report in {zone}. Waiting for another report or conductor link.");
+            Warn($"Ride: could not reach the {kill.Source} report in {zone}. Waiting for another report or conductor link.");
             if (session.ArrivedAtTrain) BeginWaiting();
             else progress.SetRidePhase(RidePhase.Journey);
             return false;
         }
 
+        if (travel)
+            await MountOnArrival(kill.Zone, plan.World.Id, () => !CanUseSonar(plan));
         // Use the start of the journey so a reviewed link received on landing is eligible.
         // TryPickConductor also checks the actual map on which the call was received.
         if (session.SonarZone != kill.Zone || travel) session.SonarListeningSince = listeningSince;

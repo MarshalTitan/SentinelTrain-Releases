@@ -766,6 +766,12 @@ public abstract partial class AutoCommon
     private float ApproachMeters()
         => markTag.IsValid ? markTag.ReachMeters - MarkTagApproachInsetMeters : FightsInMelee() ? MarkMeleeApproachMeters : MarkRangedApproachMeters;
 
+    // An untouched mark permits only a safe descent in place. Once pulled,
+    // use the normal mark approach floor and standoff before the engagement wait.
+    private protected Task<bool> LandBesideTrainMark(MarkSighting live, bool directOnly, string label)
+        => LandAndDismount(MarkFloorNear(live.Position), live.HitboxRadius + MarkRangedLandingGapMeters,
+            $"{label}-arrival", directOnly);
+
     private float LandingStandOffMeters(in MarkSighting mark)
         => mark.HitboxRadius + (!markTag.IsValid && FightsInMelee() ? MarkMeleeLandingGapMeters : MarkRangedLandingGapMeters);
 

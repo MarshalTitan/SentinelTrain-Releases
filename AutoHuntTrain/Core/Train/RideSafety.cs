@@ -22,7 +22,7 @@ internal static class RideSafety
     internal const float Radius = 8f;
     // Conductor pins can be offset from the spawn, just like a roaming mark. Never
     // enlarge the default trust radius for arbitrary links or duplicate detection.
-    internal const float StopRadius = 32f;
+    internal const float StopRadius = 40f;
     internal const int ReviewSeconds = 3;
     internal const int EvidenceSeconds = 45;
     // Preserve an explicitly longer late-join window. A short or disabled replay window

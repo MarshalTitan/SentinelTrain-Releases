@@ -39,62 +39,78 @@ internal sealed class TrainQueue
     }
 }
 
+internal enum MapReport { Sonar, Faloop, Local }
+
 // A report selects only a zone and, when explicit, a public instance. It cannot supply a flag or a combat target.
 internal readonly record struct TrainKill(long Sequence, uint World, uint Zone, int Instance, uint Mark,
-    ExpansionKind Expansion, DateTime Received)
+    ExpansionKind Expansion, DateTime Received, MapReport Source = MapReport.Sonar)
 {
+    internal bool SupportsDeparture(uint world, uint zone, int instance, DateTime posted)
+        => World == world && Zone == zone && Instance == instance && posted >= Received
+            && posted - Received <= TimeSpan.FromSeconds(45);
+
     internal bool NeedsTravel(uint zone, int instance)
         => Zone != zone || (Instance != 0 && instance != 0 && Instance != instance);
 }
 
 internal sealed class TrainKillLog
 {
+    internal static readonly TimeSpan Freshness = TimeSpan.FromMinutes(4);
     private const int Capacity = 256;
     private readonly List<TrainKill> kills = new(Capacity);
     private long sequence;
 
     internal void Record(RideSite site, uint mark, ExpansionKind expansion, HuntMarkRank rank, bool dead, DateTime now)
     {
-        if (!dead || rank != HuntMarkRank.A || !site.Valid || mark == 0) return;
+        if (!dead || rank != HuntMarkRank.A || !site.Valid) return;
+        RecordMap(site.World, site.Zone, site.Instance, mark, expansion, now, MapReport.Sonar);
+    }
+
+    internal bool RecordMap(uint world, uint zone, int instance, uint mark, ExpansionKind expansion, DateTime at, MapReport source)
+    {
+        if (world == 0 || zone == 0 || instance is < 0 or > 9 || mark == 0 || at == default) return false;
 
         // A relay repeat (including one with a missing instance) cannot move an older death to the front.
         for (var i = kills.Count - 1; i >= 0; i--)
         {
             var old = kills[i];
-            if (old.World == site.World && old.Mark == mark && old.Zone == site.Zone
-                && (old.Instance == site.Instance || old.Instance == 0 || site.Instance == 0)
-                && now - old.Received < TimeSpan.FromMinutes(45)) return;
+            if (old.World == world && old.Mark == mark && old.Zone == zone && old.Source == source
+                && (old.Instance == instance || old.Instance == 0 || instance == 0)
+                && at - old.Received < TimeSpan.FromMinutes(45)) return false;
         }
 
         if (kills.Count == Capacity) kills.RemoveAt(0);
-        kills.Add(new TrainKill(++sequence, site.World, site.Zone, site.Instance, mark, expansion, now));
+        kills.Add(new TrainKill(++sequence, world, zone, instance, mark, expansion, at, source));
+        return true;
     }
 
     // Scan the announced route together so the newest relevant kill wins, independent
     // of which expansion qualified the ride or appeared first in the listing.
     internal bool Latest(in Announcement plan, DateTime now, long after, out TrainKill kill,
-        ExpansionKind? singleCenturio = null)
+        ExpansionKind? singleCenturio = null, bool sonar = true, bool faloop = true)
     {
         kill = default;
         if (!plan.IsTrain) return false;
         var expansion = ExpansionGroups.ToExpansionKind(plan.Group) ?? singleCenturio;
         return Latest(plan.World.Id, expansion, plan.EarliestStartAtUtc, plan.StartAtUtc, now, after, out kill,
-            plan.HasMultipleGroups ? plan.Groups : ExpansionSet.None);
+            plan.HasMultipleGroups ? plan.Groups : ExpansionSet.None, sonar, faloop);
     }
 
-    // The plugin knows when Sonar reported a death, not which party killed the mark.
+    // A guest snapshot can arrive after a newer live report. Compare event times across
+    // the entire route before testing the cursor, so a delayed snapshot cannot rewind it.
     // A null expansion denotes a Centurio announcement with no identifiable starting territory.
     internal bool Latest(uint world, ExpansionKind? expansion, DateTime earliestStart, DateTime start, DateTime now,
-        long after, out TrainKill kill, ExpansionSet groups = ExpansionSet.None)
+        long after, out TrainKill kill, ExpansionSet groups = ExpansionSet.None, bool sonar = true, bool faloop = true)
     {
         kill = default;
         if (world == 0 || now < earliestStart || TrainOrder.Expired(start, now)) return false;
         for (var i = kills.Count - 1; i >= 0; i--)
         {
             var candidate = kills[i];
-            if (candidate.Sequence <= after) break;
+            if (candidate.Source == MapReport.Sonar && !sonar || candidate.Source == MapReport.Faloop && !faloop) continue;
+            if (kill.Sequence != 0 && candidate.Received <= kill.Received) continue;
             if (candidate.World != world || candidate.Received < earliestStart || candidate.Received > now
-                || now - candidate.Received >= TrainOrder.Lifetime) continue;
+                || now - candidate.Received > Freshness) continue;
             if (groups != ExpansionSet.None)
             {
                 if ((groups & ExpansionGroups.For(ExpansionGroups.FromExpansionKind(candidate.Expansion))) == 0) continue;
@@ -102,8 +118,9 @@ internal sealed class TrainKillLog
             else if (expansion.HasValue ? candidate.Expansion != expansion.Value
                 : candidate.Expansion is not (ExpansionKind.ARR or ExpansionKind.HW or ExpansionKind.SB)) continue;
             kill = candidate;
-            return true;
         }
+        if (kill.Sequence > after) return true;
+        kill = default;
         return false;
     }
 }

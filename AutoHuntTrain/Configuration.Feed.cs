@@ -6,6 +6,7 @@ public sealed partial class Configuration
 {
     public bool SuspendAutoJoin { get; set; }
     public bool UseSonarCatchUp { get; set; } = true;
+    public bool UseFaloopCatchUp { get; set; } = true;
     public bool AutoJoinSRanks { get; set; }
     public bool SonarManualFeed { get; set; }
     public int SRankMaximumAgeSeconds { get; set; } = 120;

@@ -32,6 +32,6 @@ public abstract partial class AutoCommon
     }
 
     // Its own cancellable operation, so a landing that never happens cannot park the run.
-    internal Task<bool> DismountViaOp(string label, int watchdogMs = DismountWatchdogMs, Func<bool>? abortIf = null)
-        => RunCancellable(new MoveOp(move => move.DismountNow()), watchdogMs, label, abortIf);
+    internal Task<bool> DismountViaOp(string label, int watchdogMs = DismountWatchdogMs, Func<bool>? abortIf = null, bool floorVerified = false)
+        => RunCancellable(new MoveOp(move => move.DismountNow(floorVerified)), watchdogMs, label, abortIf);
 }

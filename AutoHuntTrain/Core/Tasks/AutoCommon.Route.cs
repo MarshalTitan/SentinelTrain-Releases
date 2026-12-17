@@ -14,8 +14,6 @@ public abstract partial class AutoCommon
     // target appended, so a last leg longer than mesh noise runs the character into whatever lies between the two.
     private const float PartialRouteGapMeters = 0.75f;
     private const float RouteGoalHalfExtentMeters = 5f;
-    // Taking off, the flight path and the landing cost more time than the ground does over anything shorter.
-    private const float FlightMinMeters = 80f;
     private const float MinLegToleranceMeters = 1.5f;
 
     private static readonly MovementConfig flightMovement = MovementConfig.Default.WithOptions(MovementOptions.Mount | MovementOptions.Fly);
@@ -58,7 +56,7 @@ public abstract partial class AutoCommon
         var mounted = Svc.Condition[ConditionFlag.Mounted];
         var flightAvailable = mountable && FlightAccess.IsAvailableIn(territoryId);
         var straight = Vector3.Distance(player.Position, destination);
-        if (flightAvailable && (groundStalled || straight > FlightMinMeters))
+        if (TrainFlight.PreferFlight(flightAvailable, this is RideLeg, groundStalled, straight))
         {
             return new LegPlan(LegMode.Flight, destination, 0f, true);
         }
@@ -85,7 +83,7 @@ public abstract partial class AutoCommon
         }
 
         var ride = mountable && (mounted || route.LengthMeters > mountMinMeters);
-        var mode = LegModeFor(ride, flightAvailable && route.LengthMeters > FlightMinMeters);
+        var mode = LegModeFor(ride, TrainFlight.PreferFlight(flightAvailable, false, false, route.LengthMeters));
         return route.Kind == GroundRouteKind.Complete || mode == LegMode.Flight
             ? new LegPlan(mode, destination, 0f, true)
             : new LegPlan(mode, route.End, route.ShortfallMeters, true);

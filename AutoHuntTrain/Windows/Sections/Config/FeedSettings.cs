@@ -46,6 +46,13 @@ internal static class FeedSettings
                 configuration.SaveDebounced();
             }
 
+            var guest = configuration.UseFaloopCatchUp;
+            if (SettingsControls.ToggleRow("Catch up with Faloop", "While searching for a conductor, check faloop.app as a guest every 30 seconds for recent A-rank resets. Only the data center is requested. No login needed.", "##sentinel_faloop_catchup", ref guest))
+            {
+                configuration.UseFaloopCatchUp = guest;
+                configuration.SaveDebounced();
+            }
+
             var crossDataCenter = configuration.AllowCrossDataCenterRides;
             if (SettingsControls.ToggleRow(Loc.T(L.Feed.CrossDataCenter), Loc.T(L.Feed.CrossDataCenterHelp), "##aht_feed_crossdc", ref crossDataCenter))
             {

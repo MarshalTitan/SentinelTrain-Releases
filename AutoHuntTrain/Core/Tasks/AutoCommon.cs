@@ -33,9 +33,9 @@ public abstract partial class AutoCommon : AutoTask
     }
 
     // True once the drawn wait ran out; false when the run was cancelled or abortIf tripped first.
-    protected async Task<bool> HumanDelay(HumanAction action, string label, Func<bool>? abortIf = null)
+    protected async Task<bool> HumanDelay(HumanAction action, string label, Func<bool>? abortIf = null, long elapsedMs = 0)
     {
-        var delayMs = Humanizer.DrawDelayMs(action);
+        var delayMs = Humanizer.DrawDelayMs(action) - Math.Max(0L, elapsedMs);
         if (delayMs <= 0)
         {
             return !CancelToken.IsCancellationRequested;

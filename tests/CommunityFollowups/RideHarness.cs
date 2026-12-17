@@ -150,11 +150,15 @@ namespace AutoHuntTrain.Core.Feed
     internal sealed class ARankMonitor
     {
         public TrainKillLog Kills { get; } = new();
+        public Func<bool>? ReadGuest { get; set; }
+        public bool PollFaloop(in Announcement plan, DateTime now, CancellationToken cancel)
+            => Plugin.Instance.Configuration.UseFaloopCatchUp && ReadGuest?.Invoke() == true;
         public bool TryLatest(Announcement plan, DateTime now, long after, out TrainKill kill)
         {
             kill = default;
-            return Plugin.Instance.Configuration.UseSonarCatchUp && plan.IsTrain
-                && Kills.Latest(plan, now, after, out kill);
+            var config = Plugin.Instance.Configuration;
+            return plan.IsTrain && Kills.Latest(plan, now, after, out kill,
+                sonar: config.UseSonarCatchUp, faloop: config.UseFaloopCatchUp);
         }
     }
 }
@@ -218,6 +222,13 @@ namespace AutoHuntTrain.Core.Tasks
         public bool Attuned { get; set; } = true;
         public List<uint> Visits { get; } = [];
         public List<int> Switches { get; } = [];
+        public List<uint> MountedOnArrival { get; } = [];
+        private Task MountOnArrival(uint zone, uint world, Func<bool>? interrupted = null)
+        {
+            if (interrupted?.Invoke() != true && Svc.PlayerState.CurrentWorld.RowId == world)
+                MountedOnArrival.Add(zone);
+            return Task.CompletedTask;
+        }
         public Task<bool> CatchUp(Announcement plan) => TryCatchUpFromSonar(plan);
         public bool EndSearch(Announcement plan) => EndSearchIfDue(plan, true);
         private bool InstanceRequestLive() => hasInstanceRequest;

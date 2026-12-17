@@ -266,6 +266,83 @@ public sealed class RideFlowTests
         Assert.True(expired.session.SearchExpired);
     }
 
+    [Theory]
+    [InlineData(20f)]
+    [InlineData(30f)]
+    [InlineData(80f)]
+    public void ShortFlagTripsTakeOffWhereAvailableWithoutChangingCombatMovement(float yards)
+    {
+        Assert.True(TrainFlight.PreferFlight(true, true, false, yards));
+        Assert.False(TrainFlight.PreferFlight(false, true, false, yards));
+        Assert.False(TrainFlight.PreferFlight(true, false, false, yards));
+        Assert.False(TrainFlight.LandShort(true, true, yards, 80));
+        Assert.True(TrainFlight.LandShort(true, true, 250, 40));
+    }
+
+    [Fact]
+    public void TakeoffSupportsDoubleJumpWithBoundedInputs()
+    {
+        Assert.True(TrainFlight.RequestJump(0, 0, true, false));
+        Assert.False(TrainFlight.RequestJump(1, 50, true, true));
+        Assert.False(TrainFlight.RequestJump(1, 250, true, false));
+        Assert.True(TrainFlight.RequestJump(1, 250, true, true));
+        Assert.False(TrainFlight.RequestJump(2, 250, true, true));
+        Assert.False(TrainFlight.RequestJump(0, 250, false, true));
+    }
+
+    [Fact]
+    public async Task LateRideWaitsForGuestDataSkipsTheStartAndMountsAfterArrival()
+    {
+        var plan = Train(1, 8);
+        game.TerritoryType = 100;
+        game.Configuration.UseSonarCatchUp = false;
+        var ride = new AutoRide();
+        var reads = 0;
+        game.ARanks.ReadGuest = () =>
+        {
+            if (++reads == 1) return true;
+            game.ARanks.Kills.RecordMap(6, 1189, 0, 7, ExpansionKind.DT, DateTime.UtcNow.AddSeconds(-15), MapReport.Faloop);
+            return false;
+        };
+        Assert.True(await ride.ReachStart(plan));
+        Assert.Equal(new uint[] { 1189 }, ride.Visits);
+        Assert.Equal(ride.Visits, ride.MountedOnArrival);
+        Assert.Empty(ride.Switches);
+        Assert.False(await ride.CatchUp(plan));
+        Assert.Single(ride.Visits);
+        ride.session.JoinedTrain = true;
+        game.ARanks.ReadGuest = () => throw new InvalidOperationException("Polling during a joined ride");
+        Assert.False(await ride.CatchUp(plan));
+    }
+
+    [Fact]
+    public async Task LiveConductorLinkWinsWhileWaitingForTheGuestReply()
+    {
+        game.TerritoryType = 100;
+        var ride = new AutoRide();
+        game.ARanks.ReadGuest = () => { ride.hasPending = true; return true; };
+        Assert.True(await ride.ReachStart(Train(1, 8)));
+        Assert.Empty(ride.Visits);
+        Assert.Empty(ride.MountedOnArrival);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task GuestOfflineOrDisabledKeepsTheAnnouncedStart(bool enabled)
+    {
+        game.Configuration.UseFaloopCatchUp = enabled;
+        game.TerritoryType = 100;
+        var ride = new AutoRide();
+        game.ARanks.ReadGuest = () => { Assert.True(enabled); return false; };
+        if (!enabled)
+            game.ARanks.Kills.RecordMap(6, 1189, 0, 7, ExpansionKind.DT, DateTime.UtcNow.AddSeconds(-20), MapReport.Faloop);
+        Assert.True(await ride.ReachStart(Train(1, 5) with { Instance = 2 }));
+        Assert.Equal(new uint[] { 1187 }, ride.Visits);
+        Assert.Equal(new[] { 2 }, ride.Switches);
+        Assert.Equal(new uint[] { 1187 }, ride.MountedOnArrival);
+    }
+
     [Fact]
     public async Task StartThenLatestMapUntilAConductorTakesOver()
     {

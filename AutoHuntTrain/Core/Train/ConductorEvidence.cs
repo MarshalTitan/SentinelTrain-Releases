@@ -15,7 +15,8 @@ internal sealed class ConductorEvidence
 
     private static readonly Regex Chatter = Pattern(@"\b(lfg|lfp|inv(?:ite)?\s+(?:me|pls|please)|where(?:'s| is| are)|anyone know|is this|are we|can (?:we|i)|looking for (?:a )?(?:party|group))\b|[?？]");
     private static readonly Regex Staging = Pattern(@"\b(regroup|meet (?:up|at|here)|gather (?:at|here|up)|start(?:s|ing)? (?:at|in)|start(?:ing)? (?:point|location)|aetheryte|wait (?:at|here))\b");
-    private static readonly Regex NextMark = Pattern(@"\bnext\s+mark\b");
+    private static readonly Regex NextMark = Pattern(@"\b(?:next\s+mark|(?:the\s+)?train(?:\s+is|['’]s)\s+(?:headed|heading)\s+(?:to|for))\b");
+    private static readonly Regex NegativeDirection = Pattern(@"\b(?:not|ignore|disregard|skip|wrong|fake|bait|cancel(?:led|ed)?|don't|don’t)\b");
     // Limit this to present-tense announcements. Recalling a previous kill, asking
     // a question or just thanking the train is not a direction to approach a mark.
     private static readonly Regex FinalMark = Pattern(@"^[^\p{L}\p{N}]*(?:(?:this is|here is|here['’]s)\s+)?(?:(?:the|our)\s+)?(?:last|final)\s+mark\b(?:\s+of\s+(?:this|the|our)\s+train)?(?:\s*$|\s*[^\p{L}\p{N}\s])");
@@ -37,7 +38,7 @@ internal sealed class ConductorEvidence
     }
     private static Regex Pattern(string pattern) => new(pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     internal static bool CallsNextMark(string text)
-        => NextMark.IsMatch(text) && !IsChatter(text) && !IsStaging(text);
+        => NextMark.IsMatch(text) && !NegativeDirection.IsMatch(text) && !IsChatter(text) && !IsStaging(text);
     internal static bool CallsFinalMark(string text)
         => FinalMark.IsMatch(text) && !CompletedOrSkipped.IsMatch(text) && !IsChatter(text) && !IsStaging(text);
     internal static bool IsInstruction(string text) => !Chatter.IsMatch(text) && Directives.IsMatch(text);
@@ -67,7 +68,7 @@ internal sealed class ConductorEvidence
         if (at > c.Seen) c.Seen = at;
     }
 
-    internal string? Observe(string name, uint home, Stop stop, float? distance, bool namesMark, string text, bool confirmedA = false)
+    internal string? Observe(string name, uint home, Stop stop, float? distance, bool namesMark, string text, bool confirmedA = false, bool recentDeparture = false)
     {
         // A train call in a link is still only one post. A matching live actor or
         // Sonar report can independently verify an explicit next-mark direction.
@@ -76,6 +77,7 @@ internal sealed class ConductorEvidence
             || distance is not >= 0 || distance > (nextMark ? RideSafety.StopRadius : SpawnTolerance)
             || stop.Spawn < 0) return null;
         if (nextMark && confirmedA) return "next-mark instruction with independent A-rank confirmation";
+        if (nextMark && recentDeparture) return "next-mark instruction heard just after an A-rank report in the same zone";
 
         var c = Get(name, home, stop.At);
         if (c.Last is { Usable: false }) c.Last = null;

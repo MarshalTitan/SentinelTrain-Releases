@@ -48,6 +48,7 @@ internal sealed class AutoSRank : AutoCommon
             }
 
             var creature = HuntMarkRegistry.NameOf(nameId);
+            var originZone = Svc.ClientState.TerritoryType;
             if (!await CompleteJourney(creature))
             {
                 return;
@@ -58,6 +59,8 @@ internal sealed class AutoSRank : AutoCommon
                 return;
             }
 
+            if (originZone != announcement.TerritoryId)
+                await MountOnArrival(announcement.TerritoryId, announcement.World.Id);
             progress.SetStartTerritory(announcement.TerritoryId);
             if (reportedPoint is { } point)
             {

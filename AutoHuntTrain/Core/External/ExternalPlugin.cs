@@ -56,7 +56,7 @@ public static class ExternalPlugins
             InternalName: "SonarPlugin",
             DisplayName: "Sonar",
             RepoUrl: string.Empty,
-            Purpose: "Required for regional hunt reports, shared spawn checks via Echo and mid-train catch-up.",
+            Purpose: "Regional hunt reports and shared spawn checks via Echo. Faloop catch-up works independently.",
             Required: true,
             ReportsOnly: true),
         [ExternalPlugin.HuntAlerts] = new(

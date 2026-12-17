@@ -34,7 +34,8 @@ public sealed class RideRecoveryTests
         var evidence = new ConductorEvidence();
         var stop = new ConductorEvidence.Stop(1189, 0, flag.X, flag.Z, spawn, Now) { Review = review };
         Assert.Null(evidence.Observe("Lead", 1, stop, 14, false, text));
-        Assert.Null(evidence.Observe("Lead", 1, stop, 33, false, text, true));
+        Assert.Null(evidence.Observe("Lead", 1, stop, 40.01f, false, text, true));
+        Assert.NotNull(evidence.Observe("Lead", 1, stop, 33, false, text, true));
         Assert.NotNull(evidence.Observe("Lead", 1, stop, 14, false, text, true));
         reports.Add(sonar, HuntMarkRank.S, false, Now);
         Assert.Equal(RideStop.CrystalOnly, review.Decide(flag, reports.Near(flag, Now, true), true, true, true));
@@ -43,7 +44,47 @@ public sealed class RideRecoveryTests
         Assert.Equal(RideStop.Reject, review.Decide(flag, reports.Near(flag, Now, true), true, true, true));
     }
 
+    [Fact]
+    public void HeritageFoundDirectionFromKnownLeadCanLeaveWithoutSonar()
+    {
+        var site = new RideSite(6, 1191, 1, 0, -662, 596.4f);
+        var next = ConductorEvidence.CallsNextMark("Choo Choo! The train is headed to  Heritage Found (8.2, 33.4)");
+        Assert.True(next);
+        var review = new LinkReview();
+        Assert.Equal(RideStop.AwaitEvidence, review.Decide(site, RankSignal.None, true, true));
+        Assert.Equal(RideStop.FollowA, review.Decide(site, RankSignal.None, true, true, next));
+        Assert.Equal(RideStop.CrystalOnly, review.Decide(site, RankSignal.S, true, true, next));
+        Assert.Equal(RideStop.Reject, review.Decide(site, RankSignal.Dead, true, true, next));
+    }
+
+    [Fact]
+    public void TrainHeadedToMacroCanBeOffsetWithoutTrustingArbitrarySenders()
+    {
+        var site = Yak(26.874f, 9.688f);
+        const string text = "Choo Choo! The train is headed to Yak T'el (26.8, 9.6)";
+        Assert.True(ConductorEvidence.CallsNextMark(text));
+        Assert.InRange(site.Distance(HuntMarkRank.A, out var spawn)!.Value, 32.95f, 33.05f);
+        var review = new LinkReview();
+        Assert.Equal(RideStop.Reject, review.Decide(site, RankSignal.None, true));
+        Assert.Equal(RideStop.AwaitEvidence, review.Decide(site, RankSignal.None, true, false, true));
+        Assert.Equal(RideStop.FollowA, review.Decide(site, RankSignal.None, true, true, true));
+        var atLimit = site with { X = 277, Z = -600 };
+        Assert.Equal(RideStop.FollowA, review.Decide(atLimit, RankSignal.None, true, true, true));
+        Assert.Equal(RideStop.Reject, review.Decide(atLimit with { X = 277.1f }, RankSignal.A, true, true, true));
+        var evidence = new ConductorEvidence();
+        var post = new ConductorEvidence.Stop(1189, 0, site.X, site.Z, spawn, Now) { Review = review };
+        Assert.Null(evidence.Observe("Rider", 5, post, 33, false, text));
+        Assert.Null(evidence.Observe("Scout", 5, post, 3, false, "look here", recentDeparture: true));
+        Assert.NotNull(evidence.Observe("Lead", 5, post, 33, false, text, recentDeparture: true));
+        Assert.NotNull(evidence.Observe("Rider", 5, post, 33, false, text, true));
+        Assert.Equal(RideStop.CrystalOnly, review.Decide(site, RankSignal.S, true, true, true));
+        Assert.Null(evidence.Observe("Rider", 5, post, 33, false, text, true));
+    }
+
     [Theory]
+    [InlineData("Is the train headed to this location?")]
+    [InlineData("The train is headed to the aetheryte")]
+    [InlineData("Ignore this, the train is heading for another zone")]
     [InlineData("Next Mark?")]
     [InlineData("lfg next mark")]
     [InlineData("regroup at next mark")]
@@ -58,7 +99,7 @@ public sealed class RideRecoveryTests
         var calls = new RideCalls();
         var lead = new RideSpeaker("Lead", 1, 99);
         var review = calls.Link(lead, Now, "Next Mark", flag);
-        Assert.Equal(RideStop.Reject, review.Decide(flag with { X = 277 }, RankSignal.A, true, true, true));
+        Assert.Equal(RideStop.Reject, review.Decide(flag with { X = 278 }, RankSignal.A, true, true, true));
         calls.Speak(lead, Now.AddSeconds(2), "wrong link");
         Assert.Equal(RideStop.Reject, review.Decide(flag, RankSignal.A, true, true, true));
         var warning = calls.Link(lead, Now.AddSeconds(30), "Next mark S rank detour", flag);

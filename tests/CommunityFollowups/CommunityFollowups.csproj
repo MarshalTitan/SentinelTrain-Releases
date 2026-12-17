@@ -22,7 +22,10 @@
     <Compile Include="../../AutoHuntTrain/Core/Feed/StartSource.cs" Link="StartSource.cs" />
     <Compile Include="../../AutoHuntTrain/Core/Stats/RideOutcome.cs" Link="RideOutcome.cs" />
     <Compile Include="../../AutoHuntTrain/Core/Tasks/AutoHuntController.AutoRide.cs" Link="AutoHuntController.AutoRide.cs" />
+    <Compile Include="../../AutoHuntTrain/Core/Tasks/MovementConfig.cs" Link="MovementConfig.cs" />
     <Compile Include="../../AutoHuntTrain/Core/Tasks/AutoRide.CatchUp.cs" Link="AutoRide.CatchUp.cs" />
+    <Compile Include="../../AutoHuntTrain/Core/Feed/FaloopWindows.cs" Link="FaloopWindows.cs" />
+    <Compile Include="../../AutoHuntTrain/Core/Marks/HuntMark.cs" Link="HuntMark.cs" />
     <Compile Include="../../AutoHuntTrain/Core/Train/TrainSearch.cs" Link="TrainSearch.cs" />
     <Compile Include="../../AutoHuntTrain/Core/Train/RideRecovery.cs" Link="RideRecovery.cs" />
     <Compile Include="../../AutoHuntTrain/Core/Train/RideSafety.cs" Link="RideSafety.cs" />

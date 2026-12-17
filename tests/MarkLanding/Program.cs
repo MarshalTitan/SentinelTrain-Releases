@@ -64,4 +64,19 @@ NavmeshIPC.Instance.SeededFloorY = 1000f;
 Check(await ride.Land(markFloor, StandOff), "with no seeded floor anywhere the landing still happens");
 Check(ride.Flights.Count == 1 && ride.Flights[0].Y == markFloor.Y, "with no seeded floor anywhere any floor is taken, as before");
 
+ride = Reset(60, true, new Vector3(13, 20, 0));
+Check(await ride.Land(markFloor, StandOff, true) && ride.Direct && ride.Flights.Count == 0,
+    "a rider already above a safe stand-off lands before the pull without a second flight");
+ride = Reset(60, true, new Vector3(13, 20, 0));
+Check(await ride.Land(new Vector3(13, 20, 0), 0) && ride.Direct && ride.Flights.Count == 0,
+    "a safe S-rank staging floor permits immediate descent");
+ride = Reset(60, false, new Vector3(13, 20, 0));
+Check(!await ride.Land(markFloor, StandOff, true) && Svc.Condition.Mounted && ride.Flights.Count == 0,
+    "a lower layer cannot trigger a pre-pull descent");
+ride = Reset(60, true, new Vector3(1, 20, 0));
+Check(!await ride.Land(markFloor, StandOff, true) && Svc.Condition.Mounted,
+    "no early descent onto the mark itself");
+ride = Reset(60, true, new Vector3(13, 60, 0));
+Check(!await ride.Land(markFloor, StandOff, true) && Svc.Condition.Mounted,
+    "high approaches still use the checked landing route");
 Console.WriteLine("All mark landing checks passed.");

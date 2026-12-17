@@ -169,6 +169,8 @@ internal sealed partial class AutoRide
         // A direct teleport has succeeded. An ambiguous flag can be confirmed while the
         // map is loading, independently of whether the crystal marker is exact.
         if (!CurrentStop()) return false;
+        await MountOnArrival(flag.TerritoryId, flag.ObservedWorldId, () => !CurrentStop());
+        if (!CurrentStop()) return false;
         progress.SetRidePhase(RidePhase.WaitingForFlag);
         if (!detour)
         {

@@ -17,6 +17,7 @@ namespace AutoHuntTrain.Core.Tasks;
 internal sealed partial class MoveOp
 {
     private const float DefaultArriveMeters = 3f;
+    private const uint JumpGeneralActionId = 2;
     private const uint DismountGeneralActionId = 23;
     private const uint FlyingMountRouletteGeneralActionId = 24;
     private const int InteractAttempts = 5;
@@ -49,10 +50,17 @@ internal sealed partial class MoveOp
 
         if (!CanDepart() || stopCondition?.Invoke() == true) return;
 
+        var takeOff = config.Movement.HasFlag(MovementOptions.TakeOffFirst);
+        if (takeOff && !Svc.Condition[ConditionFlag.InFlight])
+        {
+            await TakeOff(stopCondition);
+            if (!CanDepart() || Zoning || stopCondition?.Invoke() == true || !Navmesh.IsReady()) return;
+        }
+
         // Release this operation’s path when it finishes, faults or is cancelled.
         try
         {
-            var fly = Svc.Condition[ConditionFlag.InFlight] || (config.Movement.HasFlag(MovementOptions.Fly) && Control.CanFly);
+            var fly = Svc.Condition[ConditionFlag.InFlight] || (!takeOff && config.Movement.HasFlag(MovementOptions.Fly) && Control.CanFly);
             ErrorIf(!Navmesh.PathfindAndMoveCloseTo(destination, fly, config.Tolerance ?? DefaultArriveMeters), $"Could not start pathfinding to {destination}");
             Status = $"Moving to {destination}";
             await NextFrame();
@@ -166,6 +174,37 @@ internal sealed partial class MoveOp
         }
     }
 
+    private async Task TakeOff(Func<bool>? stopCondition)
+    {
+        var zone = Svc.ClientState.TerritoryType;
+        var deadline = Environment.TickCount64 + 2000;
+        long last = 0;
+        var attempts = 0;
+        Status = "Taking off";
+        while (Environment.TickCount64 < deadline && !Svc.Condition[ConditionFlag.InFlight])
+        {
+            CancelToken.ThrowIfCancellationRequested();
+            if (!CanDepart() || Zoning || Svc.ClientState.TerritoryType != zone || stopCondition?.Invoke() == true
+                || !PlayerState.Mounted || Svc.Condition[ConditionFlag.InCombat] || Svc.Condition[ConditionFlag.Unconscious]
+                || Svc.Condition[ConditionFlag.Swimming] || Svc.Condition[ConditionFlag.Diving]) return;
+            var now = Environment.TickCount64;
+            var jumping = Svc.Condition[ConditionFlag.Jumping] || Svc.Condition[ConditionFlag.Jumping61];
+            if (TrainFlight.RequestJump(attempts, now - last, Control.CanFly, jumping) && TryGeneralAction(JumpGeneralActionId))
+            {
+                ++attempts;
+                last = now;
+            }
+            await NextFrame(2);
+        }
+        if (!Svc.Condition[ConditionFlag.InFlight])
+            RunLog.Debug("Ride: takeoff unavailable. Using a ground route to the flag.");
+    }
+
+    internal static bool TryMountOnArrival()
+        => !Zoning && PlayerState.Interactable && !PlayerState.Mounted && !PlayerState.IsBusy
+            && !PlayerState.IsMoving && Player is { IsCasting: false, IsDead: false }
+            && TryGeneralAction(FlyingMountRouletteGeneralActionId);
+
     private async Task Mount()
     {
         if (PlayerState.Mounted || !CanUseGeneralAction(FlyingMountRouletteGeneralActionId)) return;
@@ -178,17 +217,17 @@ internal sealed partial class MoveOp
         }
     }
 
-    private async Task Dismount()
+    private async Task Dismount(bool floorVerified = false)
     {
         if (!PlayerState.Mounted) return;
-        if (Svc.Condition[ConditionFlag.InFlight] && Player is { } player && Navmesh.NearestPointReachable(player.Position) is { } ground)
+        if (!floorVerified && Svc.Condition[ConditionFlag.InFlight] && Player is { } player && Navmesh.NearestPointReachable(player.Position) is { } ground)
             await Navigate(ground, MovementConfig.Everything, null);
         Status = "Dismounting";
         while (PlayerState.Mounted)
         {
             CancelToken.ThrowIfCancellationRequested();
             TryGeneralAction(DismountGeneralActionId);
-            await NextFrame(6);
+            await NextFrame(3);
         }
     }
 
@@ -198,11 +237,11 @@ internal sealed partial class MoveOp
         return manager != null && manager->GetActionStatus(ActionType.GeneralAction, id) == 0;
     }
 
-    private static unsafe void TryGeneralAction(uint id)
+    private static unsafe bool TryGeneralAction(uint id)
     {
         var manager = ActionManager.Instance();
-        if (manager != null && manager->GetActionStatus(ActionType.GeneralAction, id) == 0)
-            manager->UseAction(ActionType.GeneralAction, id);
+        return manager != null && manager->GetActionStatus(ActionType.GeneralAction, id) == 0
+            && manager->UseAction(ActionType.GeneralAction, id);
     }
 
     private async Task StopPathfinding()

@@ -87,6 +87,7 @@ internal sealed partial class RideLeg(FlagPost flag, string label, bool alreadyB
         var territoryId = flag.TerritoryId;
         var zoneName = TerritoryNames.Of(territoryId);
         var flat = new Vector3(flag.WorldX, float.NaN, flag.WorldZ);
+        var arriving = broughtIn || Svc.ClientState.TerritoryType != territoryId || NeedsInstanceChange();
         if (Svc.ClientState.TerritoryType != territoryId)
         {
             if (!await EnterZone(territoryId, flat, zoneName))
@@ -105,7 +106,9 @@ internal sealed partial class RideLeg(FlagPost flag, string label, bool alreadyB
             return Unreached(RideLegOutcome.InstanceUnreached);
         }
 
-        await WaitForNavmeshReady(NavmeshWaitMs);
+        if (arriving && flag.Review is { Withdrawn: false })
+            await MountOnArrival(territoryId, flag.ObservedWorldId, () => flag.Review?.Withdrawn == true);
+        await WaitForNavmeshReady(NavmeshWaitMs, 6);
         if (CancelToken.IsCancellationRequested)
         {
             return RideLegOutcome.Cancelled;
@@ -119,9 +122,11 @@ internal sealed partial class RideLeg(FlagPost flag, string label, bool alreadyB
 
         var destination = SnapMarkHeight(flat) ?? flat with { Y = Svc.Objects.LocalPlayer?.Position.Y ?? 0f };
         var configuration = Plugin.Instance.Configuration;
-        if (configuration.LandBeforeFlag)
+        var landing = LandingDistanceMeters(configuration);
+        if (TrainFlight.LandShort(configuration.LandBeforeFlag, FlightAccess.IsAvailableIn(territoryId),
+            DistanceToFlag(destination), landing))
         {
-            return await LandShortAndWalk(territoryId, destination, LandingDistanceMeters(configuration));
+            return await LandShortAndWalk(territoryId, destination, landing);
         }
 
         return await TravelTo(territoryId, destination, ArriveWithinMeters, teleportShortcut: !broughtIn) ? RideLegOutcome.Arrived : Unreached(RideLegOutcome.FlagUnreached);

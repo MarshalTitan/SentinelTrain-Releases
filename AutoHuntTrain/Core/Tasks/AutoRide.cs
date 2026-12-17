@@ -20,7 +20,7 @@ namespace AutoHuntTrain.Core.Tasks;
 // Follows the conductor's flags: each one is a leg, the newest flag always wins unless it only repeats one already
 // known, and at every flag the zone's mark is fought for credit once someone has pulled it. A ride from an
 // announcement first travels to the train's start and, when the announcement named no conductor, uses train instructions and plausible
-// A-rank flags to identify the conductor. A matching Sonar death can change the listening map. The ride
+// A-rank flags to identify the conductor. A matching A-rank report can change the listening map. The ride
 // ends on Stop, once every mark of the expansion is credited, when the conductor says the train is over, or when no
 // flag comes: for the idle limit until the first flag is followed, for the quiet time once a mark is credited.
 internal sealed partial class AutoRide : AutoCommon
@@ -311,13 +311,17 @@ internal sealed partial class AutoRide : AutoCommon
         TakeGivenStart();
         plan = announcement ?? plan;
         if (EndSearchIfDue(plan, recheckFeed: true)) return false;
+        // Start the guessed-time listening window on the destination world. A local
+        // flag heard during a guest read or mount cast must survive the arrival check.
+        if (startReachedAtUtc == DateTime.MaxValue) startReachedAtUtc = DateTime.UtcNow;
         // Allow an inbound flag its normal correction window before choosing a listening map.
         var reviewDeadline = Environment.TickCount64 + (RideSafety.ReviewSeconds + 1) * 1_000;
         while (!hasPending && !conductorEnded && !CancelToken.IsCancellationRequested
             && Environment.TickCount64 < reviewDeadline && listener.HasPendingReview(conductor) && !plan.PastTrainListingAt(DateTime.UtcNow))
             await NextFrame(WaitPollFrames);
 
-        if (!hasPending && conductor.IsSet) PrimeFromRecentFlags();
+        if (!hasPending && (conductor.IsSet || DateTime.UtcNow >= plan.EarliestStartAtUtc))
+            PrimeFromRecentFlags();
         if (!await ReachListeningMap(plan)) return false;
         plan = announcement ?? plan;
 
@@ -336,7 +340,7 @@ internal sealed partial class AutoRide : AutoCommon
 
     private void NoteStartReached(in Announcement plan)
     {
-        startReachedAtUtc = DateTime.UtcNow;
+        if (startReachedAtUtc == DateTime.MaxValue) startReachedAtUtc = DateTime.UtcNow;
         SetStartClock(plan);
     }
 
@@ -717,7 +721,7 @@ internal sealed partial class AutoRide : AutoCommon
         for (var i = 0; i < listener.Count; ++i)
         {
             var flag = listener.FromNewest(i);
-            if (now - flag.PostedAtUtc > TimeSpan.FromSeconds(25)) break;
+            if (now - flag.PostedAtUtc > TimeSpan.FromSeconds(45)) break;
             if (!ConductorEvidence.CallsNextMark(flag.Message)) continue;
             if (TryPickConductor(flag) && TryLatestFromConductor(out var latest))
             {
@@ -939,9 +943,7 @@ internal sealed partial class AutoRide : AutoCommon
             && FlagListener.Listening(line.ChatType) && ConductorEvidence.IsInstruction(line.Text))
         {
             var now = DateTime.UtcNow;
-            var listeningZone = session.SonarZone != 0 ? session.SonarZone : plan.TerritoryId;
-            if (!InPickWindow(plan, now) || (listeningZone != 0
-                && Svc.ClientState.TerritoryType != listeningZone)) return;
+            if (!InPickWindow(plan, now) || !ListeningHere(plan, Svc.ClientState.TerritoryType, now)) return;
             evidence.Hear(line.SenderName, line.SenderWorldId, now, line.Text);
             var sender = new ConductorIdentity(line.SenderName, line.SenderWorldId);
             if (listener.TryLatestBy(sender, out var last) && now - last.PostedAtUtc <= TimeSpan.FromSeconds(25))
@@ -1025,6 +1027,18 @@ internal sealed partial class AutoRide : AutoCommon
         => at >= plan.EarliestStartAtUtc - PickWindowBeforeStart
         && (!plan.StartIsGuessed || at >= (session.SonarZone == 0 ? startReachedAtUtc : session.SonarListeningSince));
 
+    // A late rider may already have moved manually to another leg of the same train.
+    // Match the map where the shout was heard separately from the linked destination.
+    private bool ListeningHere(in Announcement plan, uint zone, DateTime at)
+    {
+        if (zone == 0) return false;
+        if (session.SonarZone != 0 && zone == session.SonarZone)
+            return at >= session.SonarListeningSince;
+        if (session.SonarZone == 0 && (!plan.NamesTerritory || zone == plan.TerritoryId)) return true;
+        return !session.JoinedTrain && at >= plan.EarliestStartAtUtc && zone == Svc.ClientState.TerritoryType
+            && ExpansionOf(zone) is { } origin && plan.Includes(ExpansionGroups.FromExpansionKind(origin));
+    }
+
     private bool TryPickConductor(in FlagPost post)
     {
         if (announcement is not { } plan || !InRide(post)
@@ -1033,23 +1047,20 @@ internal sealed partial class AutoRide : AutoCommon
         if (!InPickWindow(plan, post.PostedAtUtc)) return false;
         if (ExpansionOf(post.TerritoryId) is not { } expansion || !plan.Includes(ExpansionGroups.FromExpansionKind(expansion)))
             return false;
-        if (session.SonarZone != 0 && !session.JoinedTrain)
-        {
-            // The next stop can be on another map. Confirm that the call itself was heard
-            // where we are listening, then require the usual independent speaker evidence.
-            if (post.ObservedTerritoryId != session.SonarZone || post.PostedAtUtc < session.SonarListeningSince)
-                return false;
-        }
-        else if (plan.NamesTerritory && post.ObservedTerritoryId != plan.TerritoryId
-            && !evidence.HasStop(post.SenderName, post.SenderWorldId, post.PostedAtUtc))
+        if (!ListeningHere(plan, post.ObservedTerritoryId, post.PostedAtUtc)
+            && (session.SonarZone != 0 || !evidence.HasStop(post.SenderName, post.SenderWorldId, post.PostedAtUtc)))
             return false;
 
         var nearest = SpawnDistance.Nearest(post.TerritoryId, HuntMarkRegistry.RankBit(HuntMarkRank.A), post.WorldX, post.WorldZ, out var spawn);
         var stop = new ConductorEvidence.Stop(post.TerritoryId, post.Instance, post.WorldX, post.WorldZ, spawn, post.PostedAtUtc) { Review = post.Review };
         var confirmedA = sighted.Rank == HuntMarkRank.A
             || Plugin.Instance.ARanks.Reports.Near(post.Site, DateTime.UtcNow, trainStop: true) == RankSignal.A;
+        var departure = !session.JoinedTrain && ConductorEvidence.CallsNextMark(post.Message)
+            && Plugin.Instance.ARanks.TryLatest(plan, DateTime.UtcNow, 0, out var report)
+            && report.SupportsDeparture(post.ObservedWorldId, post.ObservedTerritoryId, post.ObservedInstance, post.PostedAtUtc)
+            && report.Received > session.LastInstanceCallUtc;
         var reason = evidence.Observe(post.SenderName, post.SenderWorldId, stop, nearest,
-            post.Review is { NamedA: > 0 }, post.Message, confirmedA);
+            post.Review is { NamedA: > 0 }, post.Message, confirmedA, departure);
         var distance = nearest is { } d ? $"{d:F0} yalms from nearest known A-rank spawn" : "no A-rank spawn coverage";
         RunLog.Debug($"Ride: {post.SenderName}@{post.SenderWorldId} flag in {TerritoryNames.Of(post.TerritoryId)}, {distance}; {reason ?? "waiting for corroboration"}");
         if (reason is null) return false;
@@ -1252,7 +1263,16 @@ internal sealed partial class AutoRide : AutoCommon
 
         var name = HuntMarkRegistry.NameOf(mark.NameId);
         await HoldWhileTyping($"the fight with {name}");
-        if (CancelToken.IsCancellationRequested || !await HumanDelayBeforeEngaging(mark, label, name))
+        if (CancelToken.IsCancellationRequested || hasPending || conductorEnded || !StillOurs(flag)) return;
+        var readyAt = Environment.TickCount64;
+        if (Svc.Condition[ConditionFlag.Mounted] && mark.Sighting.DistanceToHitbox <= 20
+            && TrainTargetAllowed(mark.Sighting, mark.NameId, territoryId))
+        {
+            await LandBesideTrainMark(mark.Sighting, directOnly: false, label);
+            if (IsMarkKnockedOut() && !await RecoverAtFlag(flag)) return;
+            if (hasPending || conductorEnded || !StillOurs(flag)) return;
+        }
+        if (CancelToken.IsCancellationRequested || !await HumanDelayBeforeEngaging(mark, label, name, readyAt))
         {
             return;
         }
@@ -1283,7 +1303,7 @@ internal sealed partial class AutoRide : AutoCommon
     }
 
     // A mark already under half health goes down in seconds, so it is joined at once.
-    private async Task<bool> HumanDelayBeforeEngaging(ZoneMarkSighting mark, string label, string name)
+    private async Task<bool> HumanDelayBeforeEngaging(ZoneMarkSighting mark, string label, string name, long readyAt)
     {
         if (MarkFinder.TryReadHealth(mark.Sighting, out var fraction) && fraction < EngageAtOnceBelowHealth)
         {
@@ -1291,7 +1311,7 @@ internal sealed partial class AutoRide : AutoCommon
             return true;
         }
 
-        return await HumanDelay(HumanAction.Engage, label);
+        return await HumanDelay(HumanAction.Engage, label, elapsedMs: Environment.TickCount64 - readyAt);
     }
 
     // The timeout skips a mark. It can never authorize a pull.
@@ -1304,6 +1324,7 @@ internal sealed partial class AutoRide : AutoCommon
         var waitingStatus = $"Waiting for the mark at the flag in {zoneName}";
         var pullStatus = waitingStatus;
         var sightedNameId = 0u;
+        ulong triedLanding = 0;
         var instanceCallDeferred = false;
         progress.SetRidePhase(RidePhase.WaitingForMark);
         Status = waitingStatus;
@@ -1349,6 +1370,16 @@ internal sealed partial class AutoRide : AutoCommon
                 if (TrainTargetAllowed(mark.Sighting, mark.NameId, territoryId))
                 {
                     return mark;
+                }
+
+                // Watch the same local A while landing. Never wait for a health
+                // threshold just to dismount, or interpret landing as combat permission.
+                if (Svc.Condition[ConditionFlag.Mounted] && !TypingHoldsMovement()
+                    && mark.Sighting.GameObjectId != triedLanding && mark.Sighting.DistanceToHitbox <= 20)
+                {
+                    triedLanding = mark.Sighting.GameObjectId;
+                    await LandBesideTrainMark(mark.Sighting, directOnly: true, label);
+                    continue;
                 }
 
                 Status = pullStatus;
@@ -1504,7 +1535,7 @@ internal sealed partial class AutoRide : AutoCommon
 
     private void ShowWaiting()
         => Status = atDetour ? holdStatus
-            : !session.JoinedTrain && session.SonarZone != 0 ? $"Sonar · listening for a conductor link in {StartZoneName()}"
+            : !session.JoinedTrain && session.SonarZone != 0 ? $"Listening for a conductor link in {StartZoneName()}"
             : conductor.IsSet ? $"Waiting for a flag from {Conductor.Describe(conductor)}"
             : $"Listening for conductor calls and A-rank flags in {StartZoneName()}";
 

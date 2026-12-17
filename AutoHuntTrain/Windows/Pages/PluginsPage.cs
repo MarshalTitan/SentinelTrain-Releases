@@ -1,4 +1,6 @@
+using AutoHuntTrain.Core;
 using AutoHuntTrain.Core.External;
+using Dalamud.Plugin;
 using AutoHuntTrain.Core.Localization;
 using AutoHuntTrain.Windows.Components;
 using Dalamud.Bindings.ImGui;
@@ -74,6 +76,36 @@ internal sealed class PluginsPage
         _                       => ExternalPlugins.Catalog[plugin].Purpose,
     };
 
+    private static void OpenWindow(ExternalPlugin plugin, IExposedPlugin observed, bool settings)
+    {
+        var name = ExternalPlugins.Catalog[plugin].DisplayName;
+        try
+        {
+            // Recheck the actual edition on click. Never enable a disabled plugin or run a travel command.
+            if (!observed.IsLoaded) return;
+            if (plugin == ExternalPlugin.Sonar
+                && Plugin.CommandManager.ProcessCommand(settings ? "/sonarconfig" : "/sonar")) return;
+            if (settings && observed.HasConfigUi) { observed.OpenConfigUi(); return; }
+            if (!settings && observed.HasMainUi) { observed.OpenMainUi(); return; }
+            // Some helpers register just one window with Dalamud.
+            if (!settings && observed.HasConfigUi) { observed.OpenConfigUi(); return; }
+            var command = plugin switch
+            {
+                ExternalPlugin.Vnavmesh => "/vnav",
+                ExternalPlugin.Lifestream => "/lifestream",
+                ExternalPlugin.HuntAlerts => settings ? "/huntalerts settings" : "/huntalerts",
+                ExternalPlugin.BossMod => "/vbm",
+                _ => null,
+            };
+            if (command != null && Plugin.CommandManager.ProcessCommand(command)) return;
+        }
+        catch (Exception ex)
+        {
+            RunLog.Warning(ex, $"Could not open {name}.");
+        }
+        Svc.Chat.PrintError($"[Sentinel Train] {name} did not open. Check its status in /xlplugins.");
+    }
+
     private static void DrawCard(ExternalPlugin plugin)
     {
         var info = ExternalPlugins.Catalog[plugin];
@@ -104,12 +136,25 @@ internal sealed class PluginsPage
         if (observed is not null)
             details.Add("Installed version: " + observed.Version);
 
-        SentinelCardAction primary = sonar
-            ? new(loaded ? "Configure" : "Open installer", true,
-                () => Plugin.CommandManager.ProcessCommand(loaded ? "/sonarconfig" : "/xlplugins"))
-            : new("Repository", true, () => UrlActions.OpenInBrowser(info.RepoUrl));
-        SentinelCardAction? install = loaded || sonar ? null : new(installing ? Loc.T(L.Plugins.Installing) : Loc.T(L.Plugins.Install),
-            !installing, () => { _ = PluginInstaller.Install(plugin); });
+        SentinelCardAction primary;
+        SentinelCardAction? secondary = null;
+        if (loaded && observed is not null)
+        {
+            primary = new("Open", true, () => OpenWindow(plugin, observed, false));
+            if (sonar || plugin == ExternalPlugin.HuntAlerts || (observed.HasMainUi && observed.HasConfigUi))
+                secondary = new("Settings", true, () => OpenWindow(plugin, observed, true));
+            else if (observed.HasConfigUi)
+                details.Add("Open shows this plugin’s settings window.");
+            if (sonar) details.Add("Open · /sonar     Settings · /sonarconfig");
+        }
+        else
+        {
+            primary = sonar || observed is not null
+                ? new("Open installer", true, () => Svc.PluginInterface.OpenPluginInstallerTo(searchText: info.DisplayName))
+                : new(installing ? Loc.T(L.Plugins.Installing) : Loc.T(L.Plugins.Install),
+                    !installing, () => { _ = PluginInstaller.Install(plugin); });
+            if (!sonar) secondary = new("Repository", true, () => UrlActions.OpenInBrowser(info.RepoUrl));
+        }
 
         var start = ImGui.GetCursorScreenPos();
         var width = ImGui.GetContentRegionAvail().X;
@@ -117,7 +162,7 @@ internal sealed class PluginsPage
             .Push(ImGuiCol.Button, SentinelModernPalette.SurfaceRaised)
             .Push(ImGuiCol.ButtonHovered, SentinelModernPalette.SurfaceHover);
         SentinelStatusCard.Draw(info.InternalName, info.DisplayName, label, tone, ImGuiHelpers.GlobalScale,
-            Purpose(plugin), details, install ?? primary, install is null ? null : primary);
+            Purpose(plugin), details, primary, secondary);
         var end = new Vector2(start.X + width, ImGui.GetCursorScreenPos().Y);
         if (ImGui.IsWindowHovered() && ImGui.IsMouseHoveringRect(start, end) && ImGui.IsMouseClicked(ImGuiMouseButton.Right))
             ImGui.SetClipboardText(sonar ? (loaded ? "/sonarconfig" : "/xlplugins") : info.RepoUrl);

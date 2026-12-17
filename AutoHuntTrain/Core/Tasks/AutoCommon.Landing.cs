@@ -51,7 +51,7 @@ public abstract partial class AutoCommon
     // at a landable floor point first, and a descent that stops moving is cut short and tried from the next spot. With
     // a stand-off the spots ring the place at that distance, nearest the character first, so a flight toward a mark
     // touches down short of it and not on top of it.
-    protected async Task<bool> LandAndDismount(Vector3 around, float standOffMeters, string scope)
+    protected async Task<bool> LandAndDismount(Vector3 around, float standOffMeters, string scope, bool directOnly = false)
     {
         if (!Svc.Condition[ConditionFlag.Mounted])
         {
@@ -65,6 +65,15 @@ public abstract partial class AutoCommon
 
         Status = "Landing";
         var from = Svc.Objects.LocalPlayer?.Position ?? around;
+        // A short, unobstructed vertical descent onto a verified floor needs no
+        // extra path request. Preserve the stand-off and never drop to a lower layer.
+        if (CanDescendHere(from, around, standOffMeters))
+        {
+            Diag($"{scope}: descending directly onto the verified floor.");
+            if (await DescendAndDismount(scope, floorVerified: true)) return true;
+            if (CancelToken.IsCancellationRequested) return false;
+        }
+        if (directOnly) return false;
         var spots = landingSpots;
         var found = FindLandingSpots(around, standOffMeters, from, allowUnlandable: false, markFloorFirst: false, spots);
         if (found == 0)
@@ -109,7 +118,9 @@ public abstract partial class AutoCommon
                 Diag($"{legScope}: the landing flight faulted: {fault.Message}");
             }
 
-            if (await DescendAndDismount(legScope))
+            if (CancelToken.IsCancellationRequested) return false;
+            var verified = Svc.Objects.LocalPlayer is { } arrived && DirectlyAbove(arrived.Position, spot);
+            if (await DescendAndDismount(legScope, verified))
             {
                 return true;
             }
@@ -126,7 +137,21 @@ public abstract partial class AutoCommon
         return false;
     }
 
-    private async Task<bool> DescendAndDismount(string scope)
+    private static bool DirectlyAbove(Vector3 from, Vector3 floor)
+        => GroundDistance.SquaredBetween(from, floor) <= 0.75f * 0.75f
+            && from.Y - floor.Y is >= -0.25f and <= 8f;
+
+    private static bool CanDescendHere(Vector3 from, Vector3 around, float standOff)
+    {
+        if (LandingFloor(NavmeshIPC.Instance, from, allowUnlandable: false) is not { } floor
+            || !DirectlyAbove(from, floor)) return false;
+        if (standOff <= LandsOnTheSpot) return GroundDistance.SquaredBetween(around, from) <= 1;
+        if (MathF.Abs(floor.Y - around.Y) > LandingSameFloorMeters) return false;
+        var gap = MathF.Sqrt(GroundDistance.SquaredBetween(floor, around));
+        return gap >= standOff - 2f && gap <= standOff + 5f;
+    }
+
+    private async Task<bool> DescendAndDismount(string scope, bool floorVerified = false)
     {
         if (!Svc.Condition[ConditionFlag.Mounted])
         {
@@ -138,7 +163,7 @@ public abstract partial class AutoCommon
             return await GroundDismount(scope);
         }
 
-        await DismountViaOp(scope, LandingDismountWatchdogMs, StuckDetector.AirborneFreezeAbort(scope));
+        await DismountViaOp(scope, LandingDismountWatchdogMs, StuckDetector.AirborneFreezeAbort(scope), floorVerified);
         if (!Svc.Condition[ConditionFlag.Mounted])
         {
             return true;

@@ -31,6 +31,7 @@ public readonly record struct FlagPost(
     internal RideSite Site => new(ObservedWorldId, TerritoryId, MapId, Instance, WorldX, WorldZ);
     public uint ObservedWorldId { get; init; }
     internal uint ObservedTerritoryId { get; init; }
+    internal int ObservedInstance { get; init; }
 
     // Conductors post each flag twice within a moment, in Shout and in Yell for one, and again minutes later for
     // latecomers or by mistake (issue #10); a copy lands within half a map unit of the first. The ride only compares a
@@ -212,7 +213,8 @@ internal sealed class FlagListener : IDisposable
             now, name, worldId, chatType,
             territoryId, link.Map.RowId,
             link.RawX / RawCoordinateScale, link.RawY / RawCoordinateScale,
-            link.XCoord, link.YCoord, instance, fromLink, text) { ObservedWorldId = world, ObservedTerritoryId = Svc.ClientState.TerritoryType, Review = review };
+            link.XCoord, link.YCoord, instance, fromLink, text) { ObservedWorldId = world, ObservedTerritoryId = Svc.ClientState.TerritoryType,
+                ObservedInstance = Ipc.LifestreamIPC.Instance.CurrentInstance(), Review = review };
         if (reviewing.Count == 0) Svc.Framework.Update += PublishReviewed;
         if (reviewing.Count >= Capacity) reviewing.Dequeue();
         reviewing.Enqueue(post);

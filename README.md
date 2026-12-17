@@ -5,6 +5,20 @@ Sentinel Train is an independent Dalamud API 15 hunt-train plugin maintained by 
 Based on Auto Hunt Train by XeldarAlz  
 https://gitlab.com/grindless/ffxiv-autohunttrain
 
+## Late joins and travel · 0.1.0.14
+
+Sentinel Train 0.1.0.14 checks recent A-rank resets on Faloop for late rides. Before leaving for the advertised start, Train looks for a newer listening map on the same world and announced route. A verified conductor link takes priority.
+
+**Settings → Feed → Catch up with Faloop** is on by default. The guest lookup requests the train’s data center at most once every 30 seconds while searching, starting 30 seconds after the earliest listed departure. No account is needed. The Train tab shows the last check under **A-rank reports**. If no recent match is available, Sonar and the listed start still work.
+
+Train recognizes “The train is headed to…” and similar directions. A verified conductor’s reviewed next-mark call can proceed without waiting for Sonar at a shared spawn. The tolerance for conductor stops is now 40 yalms. Ordinary unverified links keep the eight-yalm limit. S-rank warnings, withdrawals and dead marks still take priority.
+
+Train starts mounting on arrival, takes off before short flag trips where flight is available, and can dismount directly over safe ground. Landing can begin during the wait for a pull. An A rank must still be alive and at or below 95% HP before Train attacks.
+
+**Plugins** offers **Open** and **Settings** when the helper provides both. Sonar opens with `/sonar` and its settings with `/sonarconfig`.
+
+Faloop resets are map hints. Train matches the reset time to the active listing, ignores reports older than four minutes and stops checking once it joins the conductor. The request uses an in-memory guest session. World and mark matching run locally. A recent report in the zone where a rider heard an explicit train direction can help identify the speaker. A report by itself cannot supply a flag, select a combat target, confirm personal credit or trigger Return.
+
 ## Combined trains and auto-join · 0.1.0.13
 
 Sentinel Train 0.1.0.13 checks every expansion in a HuntAlerts train announcement. With only Shadowbringers selected, a solo ShB train, an EW + ShB double or a DT + EW + ShB triple qualifies in any order. A train limited to EW and DT stays manual. Snooze, suspension, data center and travel rules still apply.
@@ -19,7 +33,7 @@ Sentinel Train 0.1.0.12 fixes a missed final stop at the Ondo Cups in the Tempes
 
 An identified conductor can announce **Last mark** or **Final mark** on a link or within 45 seconds of their latest link. A thank-you can still start the normal end-of-train countdown. S-rank warnings, withdrawals, dead marks and map checks still take priority.
 
-**Plugins** (`/strain deps`) shows Sonar’s status, installed version and the latest A-rank chat status. Sonar is required for regional reports and catch-up. Local riding and knockout recovery still work independently. Use **Configure** to open **Hunts → Chat Reports Configuration**, turn on **Show reports in game chat** and **Show death reports**, and select **Echo**. Set the desired expansions to **Region** under hunt notifications.
+**Plugins** (`/strain deps`) shows Sonar’s status, installed version and the latest A-rank chat status. Sonar supplies regional chat reports. Local riding and knockout recovery still work independently. Use **Settings** to open **Hunts → Chat Reports Configuration**, turn on **Show reports in game chat** and **Show death reports**, and select **Echo**. Set the desired expansions to **Region** under hunt notifications.
 
 ## Conductor links and knockout recovery · 0.1.0.11
 
@@ -33,7 +47,7 @@ A known conductor’s explicit **Next Mark** direction counts as an A call at a 
 
 A Raise during combat resumes only the original eligible actor. A disappearing actor, a timeout or a link alone cannot establish death. After a confirmed kill, Train reserves two seconds for rewards and gives a pending Raise priority. Once a reviewed next flag is ready it can Return and teleport itself after loading. At a confirmed end it gives Raise five seconds. Without a link or end signal, the ride's quiet limit bounds the wait after death. **Stop** cancels recovery. An unconfirmed death may need manual recovery.
 
-Local reports require a witnessed death and stay separate from credit. Only Sonar Echo reports can supply the optional catch-up map. Entries use the first receipt time in UTC. A second source for the same world, zone, instance and mark updates the source label.
+Local reports require a witnessed death and stay separate from credit. Sonar catch-up uses Echo reports. Entries use the first receipt time in UTC. A second source for the same world, zone, instance and mark updates the source label.
 
 ## Updating while logged in · 0.1.0.10
 
@@ -98,7 +112,7 @@ On arrival the rider prioritizes the sighted mark over incidental aggro. It chec
 
 The fork has its own settings, commands, icon and combat preset, a Sentinel Modern theme, and optional Hub health and diagnostics. The Train page lists recent regional A-rank death notifications delivered by Sonar, including during a ride. The timestamp records when the client received a report. The in-game chat notification supplies neither a server kill time nor proof of a particular train’s progress.
 
-The task scheduler and movement adapter are independently implemented. Travel uses vnavmesh, Lifestream and the existing train controller. BossMod or a compatible fork provides combat, HuntAlerts supplies train announcements, and Sonar is required for regional reports and catch-up. Run a single hunt controller at a time.
+The task scheduler and movement adapter are independently implemented. Travel uses vnavmesh, Lifestream and the existing train controller. BossMod or a compatible fork provides combat, HuntAlerts supplies train announcements, and Sonar provides regional chat reports. Faloop supplies optional guest catch-up data. Run a single hunt controller at a time.
 
 The complete corresponding release source and build instructions accompany published builds. The original baseline is available at [GitLab commit d1cc04c](https://gitlab.com/grindless/ffxiv-autohunttrain/-/commit/d1cc04ccbd7e3233443e26695e079d3b7eeb7551). See [license](LICENSE.md), [attribution](NOTICE), [naming policy](TRADEMARK.md) and [third-party notices](THIRD-PARTY-NOTICES.md).
 
