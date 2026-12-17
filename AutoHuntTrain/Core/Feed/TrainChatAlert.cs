@@ -48,7 +48,7 @@ internal sealed class TrainChatAlert : IDisposable
             return;
         }
 
-        var group = ExpansionGroups.Name(announcement.Group);
+        var group = announcement.RouteLabel;
         if (NotifyGates.TryBlock(configuration, out var reason))
         {
             RunLog.Debug($"Chat alert: the {group} train on {announcement.World.Name} is not posted, {reason}");
@@ -72,7 +72,7 @@ internal sealed class TrainChatAlert : IDisposable
     {
         var world = announcement.World;
         var start = TrainFacts.StartText(announcement, DateTime.UtcNow);
-        var line = Loc.T(L.Notify.ChatLine, ExpansionGroups.LocalName(announcement.Group), world.Name, world.DataCenterName, RegionLabels.Name(world.Region), start);
+        var line = Loc.T(L.Notify.ChatLine, ExpansionGroups.LocalName(announcement), world.Name, world.DataCenterName, RegionLabels.Name(world.Region), start);
         if (announcement.NamesConductor)
         {
             line = string.Concat(line, Loc.T(L.Notify.ChatConductor, Conductor.Describe(announcement.Conductor)));

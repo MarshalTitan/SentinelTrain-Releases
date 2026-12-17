@@ -91,9 +91,10 @@ public sealed class AutoAfterRun(AfterRunAction action, string commandBlock) : A
 
         if (ZoneAetherytes.TryFindById(UldahAetheryteId, out var territory, out var aetheryte)
             && await WaitUntilTimed(() => IsSafeToFinish() && Svc.ClientState.TerritoryType == territory
-                && WithinReach(aetheryte.Position, AtAetheryteMeters), ReadyWaitMs, label))
+                && (Plugin.Instance.Controller.QueuedTrain.HasValue || AtAetheryteMarker(aetheryte.Position)), ReadyWaitMs, label))
         {
-            Svc.Chat.Print($"{AhtConstants.LogPrefix} Waiting at the Ul'dah aetheryte for the next train.");
+            if (Plugin.Instance.Controller.QueuedTrain is null)
+                Svc.Chat.Print($"{AhtConstants.LogPrefix} Waiting at the Ul'dah aetheryte for the next train.");
         }
         else if (!CancelToken.IsCancellationRequested)
         {

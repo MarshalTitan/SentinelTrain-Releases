@@ -111,7 +111,7 @@ internal sealed partial class AutoRide : AutoCommon
         this.listener = listener;
         this.announcement = session.UpdatedPlan ?? announcement;
         session.ExpectedMarkCount ??= Math.Clamp(Plugin.Instance.Configuration.ExpectedMarkCount, 0, 200);
-        session.CombinedTrain |= announcement?.CombinedTrain == true;
+        session.CombinedTrain |= this.announcement?.CombinedTrain == true;
         onPosted = OnPosted;
         onSpoken = OnSpoken;
         interrupted = () => hasPending || conductorEnded || InstanceInterruptNeeded() || StopLeg();
@@ -255,15 +255,26 @@ internal sealed partial class AutoRide : AutoCommon
         // A later relay can fill the conductor on the same listing. Only that listing can
         // supersede a guess, and a manual choice always wins.
         var feed = Plugin.Instance.Feed;
-        if (session.ConductorSource is ConductorSource.None or ConductorSource.Picked
-            && announcement is { Id: > 0 } plan && conductorFeedVersion != feed.Version)
+        if (announcement is { Id: > 0 } plan && conductorFeedVersion != feed.Version)
         {
             conductorFeedVersion = feed.Version;
-            if (feed.TryFind(plan.Id, out var updated) && updated.IsTrain && updated.NamesConductor
+            if (feed.TryFind(plan.Id, out var updated) && updated.IsTrain
                 && updated.World.Id == plan.World.Id && updated.Group == plan.Group)
             {
-                SetConductor(updated.Conductor, ConductorSource.Announced);
-                Diag($"Ride: the updated train announcement names {Conductor.Describe(conductor)}.");
+                if (updated.Groups != plan.Groups || (updated.CombinedTrain && !plan.CombinedTrain))
+                {
+                    session.UpdatedPlan = announcement = plan with
+                    {
+                        ListedGroups = updated.Groups | plan.Groups,
+                        CombinedTrain = plan.CombinedTrain || updated.CombinedTrain,
+                    };
+                    session.CombinedTrain |= updated.CombinedTrain;
+                }
+                if (updated.NamesConductor && session.ConductorSource is ConductorSource.None or ConductorSource.Picked)
+                {
+                    SetConductor(updated.Conductor, ConductorSource.Announced);
+                    Diag($"Ride: the updated train announcement names {Conductor.Describe(conductor)}.");
+                }
             }
         }
         return conductor;
@@ -271,7 +282,7 @@ internal sealed partial class AutoRide : AutoCommon
 
     private async Task<bool> TravelToAnnouncement(Announcement plan)
     {
-        var group = ExpansionGroups.Name(plan.Group);
+        var group = plan.RouteLabel;
         TakeGivenStart();
         plan = announcement ?? plan;
         if (EndSearchIfDue(plan, recheckFeed: !session.ResumeJourney)) return false;
@@ -454,7 +465,7 @@ internal sealed partial class AutoRide : AutoCommon
         }
 
         Plugin.Instance.Configuration.SetPendingRide(PendingRide.From(plan, session));
-        Diag($"Ride: saved the {ExpansionGroups.Name(plan.Group)} train on {plan.World.Name} for the login after the transfer");
+        Diag($"Ride: saved the {plan.RouteLabel} train on {plan.World.Name} for the login after the transfer");
     }
 
     // Once per ride, at the train's start: a train's parties share the credit on a mark, and a shout finds one. A flag
@@ -521,14 +532,17 @@ internal sealed partial class AutoRide : AutoCommon
             return;
         }
 
+        session.CombinedTrain |= listed.CombinedTrain;
         var given = plan with
         {
+            ListedGroups = listed.Groups | plan.Groups,
+            CombinedTrain = listed.CombinedTrain || plan.CombinedTrain,
             StartAtUtc = listed.StartAtUtc,
             StartSource = listed.StartSource,
             EarliestStartAtUtc = listed.EarliestStartAtUtc,
         };
         session.UpdatedPlan = announcement = given;
-        Diag($"Ride: a later post gave the start of the {ExpansionGroups.Name(given.Group)} train on {given.World.Name}: {LeadText(given)}; the ride waits for it from now on");
+        Diag($"Ride: a later post gave the start of the {given.RouteLabel} train on {given.World.Name}: {LeadText(given)}; the ride waits for it from now on");
         if (startClockMs > 0)
         {
             SetStartClock(given);
@@ -803,6 +817,10 @@ internal sealed partial class AutoRide : AutoCommon
     // waiting or being followed, the new flag waits until that leg and its fight are over.
     private bool HoldsBack(in FlagPost post)
     {
+        // On a declared combination every listed expansion is part of this ride.
+        // Queue the verified flag normally, just as for a zone change within one expansion.
+        if (announcement is { CombinedTrain: true } route && ExpansionOf(post.TerritoryId) is { } target
+            && route.Includes(ExpansionGroups.FromExpansionKind(target))) return false;
         if (session.Expansion is { } first && ExpansionOf(post.TerritoryId) is { } next && first != next)
             session.CombinedTrain = true;
         if (session.Expansion is not { } rideExpansion
@@ -1013,7 +1031,7 @@ internal sealed partial class AutoRide : AutoCommon
             || Inspect(post, out var sighted) is not (RideStop.FollowA or RideStop.AwaitEvidence))
             return false;
         if (!InPickWindow(plan, post.PostedAtUtc)) return false;
-        if (ExpansionOf(post.TerritoryId) is not { } expansion || ExpansionGroups.FromExpansionKind(expansion) != plan.Group)
+        if (ExpansionOf(post.TerritoryId) is not { } expansion || !plan.Includes(ExpansionGroups.FromExpansionKind(expansion)))
             return false;
         if (session.SonarZone != 0 && !session.JoinedTrain)
         {
@@ -1428,7 +1446,8 @@ internal sealed partial class AutoRide : AutoCommon
         progress.SetMarkHealth(MarkFinder.TryReadHealth(engagedMark, out var fraction) ? fraction : RideProgress.UnknownHealth);
     }
 
-    private void PublishCredits() => progress.SetCredits(session.MarksCredited, ExpectedMarks.For(session.Expansion, session.ExtraZoneInstances));
+    private void PublishCredits() => progress.SetCredits(session.MarksCredited, TrainCompletion.Target(
+        session.ExpectedMarkCount ?? 0, session.CombinedTrain, session.Expansion, session.ExtraZoneInstances));
 
     // A zone split into instances has at least two even before Lifestream has learned how many, which it does only once
     // its instance menu was opened there; the instance the character stands in is a floor as well.

@@ -79,7 +79,7 @@ internal sealed class TrainNotifier : IDisposable
             return;
         }
 
-        var group = ExpansionGroups.Name(announcement.Group);
+        var group = announcement.RouteLabel;
         if (!ShouldNotify(configuration, announcement, out var reason))
         {
             RunLog.Debug($"Notify: the {group} train on {announcement.World.Name} is not notified, {reason}");

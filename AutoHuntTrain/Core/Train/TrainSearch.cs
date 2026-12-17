@@ -1,4 +1,5 @@
 using AutoHuntTrain.Core.Marks;
+using AutoHuntTrain.Core.Feed;
 
 namespace AutoHuntTrain.Core.Train;
 
@@ -69,10 +70,22 @@ internal sealed class TrainKillLog
         kills.Add(new TrainKill(++sequence, site.World, site.Zone, site.Instance, mark, expansion, now));
     }
 
+    // Scan the announced route together so the newest relevant kill wins, independent
+    // of which expansion qualified the ride or appeared first in the listing.
+    internal bool Latest(in Announcement plan, DateTime now, long after, out TrainKill kill,
+        ExpansionKind? singleCenturio = null)
+    {
+        kill = default;
+        if (!plan.IsTrain) return false;
+        var expansion = ExpansionGroups.ToExpansionKind(plan.Group) ?? singleCenturio;
+        return Latest(plan.World.Id, expansion, plan.EarliestStartAtUtc, plan.StartAtUtc, now, after, out kill,
+            plan.HasMultipleGroups ? plan.Groups : ExpansionSet.None);
+    }
+
     // The plugin knows when Sonar reported a death, not which party killed the mark.
     // A null expansion denotes a Centurio announcement with no identifiable starting territory.
     internal bool Latest(uint world, ExpansionKind? expansion, DateTime earliestStart, DateTime start, DateTime now,
-        long after, out TrainKill kill)
+        long after, out TrainKill kill, ExpansionSet groups = ExpansionSet.None)
     {
         kill = default;
         if (world == 0 || now < earliestStart || TrainOrder.Expired(start, now)) return false;
@@ -82,7 +95,11 @@ internal sealed class TrainKillLog
             if (candidate.Sequence <= after) break;
             if (candidate.World != world || candidate.Received < earliestStart || candidate.Received > now
                 || now - candidate.Received >= TrainOrder.Lifetime) continue;
-            if (expansion.HasValue ? candidate.Expansion != expansion.Value
+            if (groups != ExpansionSet.None)
+            {
+                if ((groups & ExpansionGroups.For(ExpansionGroups.FromExpansionKind(candidate.Expansion))) == 0) continue;
+            }
+            else if (expansion.HasValue ? candidate.Expansion != expansion.Value
                 : candidate.Expansion is not (ExpansionKind.ARR or ExpansionKind.HW or ExpansionKind.SB)) continue;
             kill = candidate;
             return true;

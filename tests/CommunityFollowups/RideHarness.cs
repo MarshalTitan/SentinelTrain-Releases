@@ -134,9 +134,6 @@ namespace AutoHuntTrain.Core.Ipc
 }
 namespace AutoHuntTrain.Core.Feed
 {
-    public enum ExpansionGroup { Centurio, Shadowbringers, Endwalker, Dawntrail }
-    internal static class ExpansionGroups { public static string Name(ExpansionGroup group) => group.ToString(); }
-
     internal sealed class FeedListener : List<Announcement>
     {
         public new const int Capacity = 48;
@@ -157,7 +154,7 @@ namespace AutoHuntTrain.Core.Feed
         {
             kill = default;
             return Plugin.Instance.Configuration.UseSonarCatchUp && plan.IsTrain
-                && Kills.Latest(plan.World.Id, ExpansionKind.DT, plan.EarliestStartAtUtc, plan.StartAtUtc, now, after, out kill);
+                && Kills.Latest(plan, now, after, out kill);
         }
     }
 }

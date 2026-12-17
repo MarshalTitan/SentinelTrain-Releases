@@ -29,6 +29,118 @@ public sealed class RideFlowTests
         => game.ARanks.Kills.Record(new RideSite(world, zone, 42, instance, 1, 1),
             mark, ExpansionKind.DT, HuntMarkRank.A, true, DateTime.UtcNow.AddSeconds(-seconds));
 
+    private static Announcement Route(int id, int age, string declaration)
+    {
+        Assert.True(ExpansionGroups.TryParse(declaration, out var primary, out var groups));
+        return Train(id, age) with
+        {
+            Group = primary, ListedGroups = groups,
+            CombinedTrain = TrainCompletion.DeclaresMultiple(declaration)
+        };
+    }
+
+    private void WaitForShadowbringers()
+    {
+        game.Configuration.DisableAutoJoin();
+        game.Configuration.RideShadowbringers = true;
+        game.TerritoryType = 130;
+    }
+
+    [Theory]
+    [InlineData("Shadowbringers", true)]
+    [InlineData("ShB / EW", true)]
+    [InlineData("Dawntrail, Shadowbringers", true)]
+    [InlineData("DT + EW + ShB", true)]
+    [InlineData("ShB,Endwalker,Dawntrail", true)]
+    [InlineData("Endwalker & SHB & DT", true)]
+    [InlineData("EW; DT", false)]
+    [InlineData("Stormblood", false)]
+    [InlineData("DT", false)]
+    public void StandbyMatchesAnyAnnouncedExpansionAndStartsExactlyOnce(string declaration, bool match)
+    {
+        WaitForShadowbringers();
+        var listing = Route(1, 2, declaration) with { World = new WorldInfo(7) };
+        game.Feed.Add(listing);
+        Assert.Equal(match, Controller.HasTrainBeforeStandby());
+        Controller.Tick(1000);
+        Controller.Tick(2000);
+        Assert.Equal(match ? 1 : 0, Controller.Attempts.Count);
+        Assert.Equal(match, Controller.Running);
+        Assert.True(game.Configuration.RideShadowbringers);
+        Assert.False(game.Configuration.RideEndwalker || game.Configuration.RideDawntrail);
+        Assert.Equal(match, game.Feed[0].AutoJoinRetired);
+    }
+
+    [Fact]
+    public void CombinedRideSurvivesStandbyAndKeepsEveryDeclaredExpansion()
+    {
+        WaitForShadowbringers();
+        var route = Route(2, 3, "DT, EW, ShB");
+        game.Feed.Add(Route(1, 8, "ShB"));
+        game.Feed.Add(route);
+        game.Feed.Add(Route(3, 1, "DT, EW"));
+        Controller.Settling = true;
+        Controller.Tick(1000);
+        Assert.Equal(route.Id, Controller.QueuedTrain?.Id);
+        Assert.Empty(Controller.Attempts);
+        Controller.Settling = false;
+        Controller.Tick(2000);
+        Assert.Equal(new[] { 2 }, Controller.Attempts);
+        Assert.True(route.CombinedTrain);
+        foreach (var kind in new[] { ExpansionKind.DT, ExpansionKind.EW, ExpansionKind.ShB })
+            Assert.True(route.Includes(ExpansionGroups.FromExpansionKind(kind)));
+        Assert.False(route.Includes(ExpansionGroup.Centurio));
+        Assert.Equal(ExpectedMarks.Unknown, TrainCompletion.Target(0, route.CombinedTrain, ExpansionKind.DT, 0));
+        Assert.Equal("ShB + EW + DT", route.RouteLabel);
+        Assert.True(route.SameTrainAs(route with { Group = ExpansionGroup.Shadowbringers }, TimeSpan.Zero));
+    }
+
+    [Fact]
+    public void OnlyExplicitGroupsCountAndExistingTravelRulesRemainInEffect()
+    {
+        WaitForShadowbringers();
+        var route = Route(1, 2, "EW, ShB");
+        var chat = "Kind: Hunt Train\nHunt: EW\n\nWe did ShB last time.";
+        Assert.Equal(ExpansionSet.Endwalker, ExpansionGroups.FromHeader(chat, ExpansionGroup.Endwalker));
+        Assert.Equal(ExpansionSet.None, ExpansionGroups.FromHeader(chat, ExpansionGroup.Shadowbringers));
+        Assert.Equal(route.Groups, ExpansionGroups.FromHeader("Kind: Hunt Train\r\nHunt: EW, ShB\r\n\r\n", route.Group));
+        Assert.False(game.Configuration.MatchesAnnouncement(route with { Kind = AnnouncementKind.SRank }));
+        Assert.False(game.Configuration.MatchesAnnouncement(Train(9, 2) with { Message = "Shadowbringers" }));
+        Assert.False(Route(3, 2, "ShB/Shadowbringers").CombinedTrain);
+        game.Feed.Add(route);
+        game.Configuration.SuspendAutoJoin = true;
+        Controller.Tick(1000);
+        game.Configuration.SuspendAutoJoin = false;
+        game.Configuration.SnoozeUntilUtc = DateTime.UtcNow.AddMinutes(1);
+        Controller.Tick(2000);
+        game.Configuration.SnoozeUntilUtc = null;
+        game.Feed[0] = route with { World = new WorldInfo(7, 2) };
+        Controller.Tick(3000);
+        Assert.Empty(Controller.Attempts);
+        game.Feed[0] = route;
+        Controller.Tick(4000);
+        Assert.Equal(new[] { 1 }, Controller.Attempts);
+    }
+
+    [Fact]
+    public void CombinedCatchUpUsesLatestDeathOnTheAnnouncedRouteOnly()
+    {
+        WaitForShadowbringers();
+        var route = Route(1, 3, "EW, ShB");
+        void Record(uint zone, ExpansionKind expansion, int age, uint world = 6)
+            => game.ARanks.Kills.Record(new RideSite(world, zone, 42, 1, 1, 1), zone,
+                expansion, HuntMarkRank.A, true, DateTime.UtcNow.AddSeconds(-age));
+        Record(956, ExpansionKind.EW, 15);
+        Assert.True(game.ARanks.TryLatest(route, DateTime.UtcNow, 0, out var first));
+        Assert.Equal(956u, first.Zone);
+        Record(818, ExpansionKind.ShB, 10);
+        Record(1187, ExpansionKind.DT, 5);
+        Record(957, ExpansionKind.EW, 2, world: 7);
+        Assert.True(game.ARanks.TryLatest(route, DateTime.UtcNow, first.Sequence, out var next));
+        Assert.Equal(818u, next.Zone);
+        Assert.False(game.ARanks.TryLatest(route, DateTime.UtcNow, next.Sequence, out _));
+    }
+
     [Fact]
     public void TransientBlocksHoldOnlyNewestAndNeverBacktrack()
     {

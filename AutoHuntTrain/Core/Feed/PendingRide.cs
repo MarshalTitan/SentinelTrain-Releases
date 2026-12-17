@@ -31,6 +31,7 @@ public readonly record struct PendingRide(
     public bool AutomaticTrain { get; init; }
     public DateTime PostedAtUtc { get; init; }
     public DateTime ReceivedAtUtc { get; init; }
+    public ExpansionSet ListedGroups { get; init; }
     public bool CombinedTrain { get; init; }
     public int ExpectedMarkCount { get; init; }
     internal static PendingRide From(in Announcement announcement, AutoHuntSession session)
@@ -55,6 +56,7 @@ public readonly record struct PendingRide(
             session.ArrivedAtTrain,
             DateTime.UtcNow)
         {
+            ListedGroups = announcement.Groups,
             CombinedTrain = session.CombinedTrain,
             ExpectedMarkCount = session.ExpectedMarkCount ?? 0,
             CharacterId = session.OwnerId,
@@ -80,6 +82,7 @@ public readonly record struct PendingRide(
             PostedAtUtc == default ? SavedAtUtc : PostedAtUtc, world, Group, StartAtUtc, AetheryteId, TerritoryId, Instance, coordinates, conductor, string.Empty)
         {
             StartSource = StartSource,
+            ListedGroups = ListedGroups,
             CombinedTrain = CombinedTrain,
             EarliestStartAtUtc = EarliestStartAtUtc,
         };

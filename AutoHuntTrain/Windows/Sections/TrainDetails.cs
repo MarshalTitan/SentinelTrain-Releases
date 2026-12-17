@@ -83,7 +83,7 @@ internal sealed partial class TrainDetails
         var creature = announcement.CreatureNameOr(notNamed);
         title = announcement.IsSRank
             ? Loc.T(L.Details.TitleSRank, creature, world.Name)
-            : Loc.T(L.Details.Title, ExpansionGroups.LocalName(announcement.Group), world.Name);
+            : Loc.T(L.Details.Title, ExpansionGroups.LocalName(announcement), world.Name);
         worldBadge = Loc.T(L.Details.WorldLine, world.Name, world.DataCenterName, region);
         startClock = LocalClock(announcement.IsSRank ? announcement.PostedAtUtc : announcement.StartAtUtc);
         body = AnnouncementBody.CleanForReading(announcement.Message);
@@ -162,7 +162,7 @@ internal sealed partial class TrainDetails
         var x = left;
         var typeBadge = announcement.IsSRank ? L.Details.BadgeSRank : L.Details.BadgeTrain;
         x += Badge.DrawLeft(drawList, TextDraw.Upper(Loc.T(typeBadge)), Styling.AccentGlow, x, midY) + BadgeGap * scale;
-        x += Badge.DrawLeft(drawList, GroupLabels.Name(announcement.Group), GroupLabels.Color(announcement.Group), x, midY) + BadgeGap * scale;
+        x += Badge.DrawLeft(drawList, GroupLabels.Name(announcement), GroupLabels.Color(announcement.Group), x, midY) + BadgeGap * scale;
         Badge.DrawLeft(drawList, worldBadge, Styling.AccentBlue, x, midY);
         y += badgeHeight + RowGap * scale;
 

@@ -85,7 +85,6 @@ internal static class TrainRoutes
 
     private static readonly uint[]?[] built = new uint[]?[ExpansionCount];
     private static readonly ZoneNames?[] namesBuilt = new ZoneNames?[ExpansionCount];
-    private static readonly ExpansionKind[] centurioExpansions = [ExpansionKind.ARR, ExpansionKind.HW, ExpansionKind.SB];
 
     public static double MinutesPerZone(ExpansionKind expansion)
         => expansion == ExpansionKind.ARR ? MinutesPerZoneRealmReborn : MinutesPerZoneTwoARanks;
@@ -148,23 +147,15 @@ internal static class TrainRoutes
 
     // The one zone of the group's routes the text names from start on. A text naming two says nothing of where the
     // train sets off, so it names none.
-    public static bool TryFindOnlyZoneNamedIn(ExpansionGroup group, string text, int start, out uint territoryId)
+    public static bool TryFindOnlyZoneNamedIn(ExpansionSet groups, string text, int start, out uint territoryId)
     {
         territoryId = 0;
         var normalized = text.Replace('’', '\'');
-        if (ExpansionGroups.ToExpansionKind(group) is { } expansion)
+        foreach (var kind in Enum.GetValues<ExpansionKind>())
         {
-            return ScanZoneNames(expansion, normalized, start, ref territoryId) && territoryId != 0;
+            if ((groups & ExpansionGroups.For(ExpansionGroups.FromExpansionKind(kind))) == 0) continue;
+            if (!ScanZoneNames(kind, normalized, start, ref territoryId)) return false;
         }
-
-        for (var expansionIndex = 0; expansionIndex < centurioExpansions.Length; expansionIndex++)
-        {
-            if (!ScanZoneNames(centurioExpansions[expansionIndex], normalized, start, ref territoryId))
-            {
-                return false;
-            }
-        }
-
         return territoryId != 0;
     }
 

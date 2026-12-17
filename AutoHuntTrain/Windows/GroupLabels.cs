@@ -6,6 +6,9 @@ namespace AutoHuntTrain.Windows;
 
 internal static class GroupLabels
 {
+    public static string Name(in Announcement announcement)
+        => announcement.HasMultipleGroups ? announcement.RouteLabel : Name(announcement.Group);
+
     public static string Name(ExpansionGroup group) => group switch
     {
         ExpansionGroup.Centurio => Loc.T(L.Feed.BadgeCenturio),

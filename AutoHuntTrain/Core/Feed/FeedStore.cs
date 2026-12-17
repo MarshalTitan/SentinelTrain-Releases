@@ -78,6 +78,7 @@ internal sealed class StoredAnnouncement
     // their default values rebuild as a normal train with no fixed creature.
     public AnnouncementKind Kind { get; set; } = AnnouncementKind.Train;
     public uint? CreatureNameId { get; set; }
+    public ExpansionSet ListedGroups { get; set; }
     public bool CombinedTrain { get; set; }
     public bool ManualOnly { get; set; }
     public bool AutoJoinRetired { get; set; }
@@ -103,6 +104,7 @@ internal sealed class StoredAnnouncement
         Message = announcement.Message ?? string.Empty,
         Kind = announcement.Kind,
         CreatureNameId = announcement.CreatureNameId,
+        ListedGroups = announcement.Groups,
         CombinedTrain = announcement.CombinedTrain,
         ManualOnly = announcement.ManualOnly,
         AutoJoinRetired = announcement.AutoJoinRetired,
@@ -146,6 +148,8 @@ internal sealed class StoredAnnouncement
         {
             Kind = Kind,
             CreatureNameId = CreatureNameId,
+            ListedGroups = Kind == AnnouncementKind.Train && ListedGroups == ExpansionSet.None
+                ? ExpansionGroups.FromHeader(Message ?? string.Empty, Group) : ListedGroups,
             CombinedTrain = CombinedTrain,
             ManualOnly = ManualOnly,
             AutoJoinRetired = AutoJoinRetired,

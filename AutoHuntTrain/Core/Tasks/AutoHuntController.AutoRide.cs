@@ -87,7 +87,7 @@ internal sealed partial class AutoHuntController
                 || RideRules.EvaluateAuto(next, nowUtc, out _) != RideVerdict.Rideable
                 || !ReadyToDispatch()) return;
 
-            Diag($"Auto-join selected the latest {ExpansionGroups.Name(next.Group)} announcement on {next.World.Name}.");
+            Diag($"Auto-join selected the latest {next.RouteLabel} announcement on {next.World.Name}.");
             if (StartRide(next, automatic: true))
             {
                 QueuedTrain = null;

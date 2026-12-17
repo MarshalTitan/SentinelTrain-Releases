@@ -174,9 +174,12 @@ internal static class FeedCard
             opened = announcement.Id;
         }
 
+        var hint = rideable ? TrainTexts.RideHint(announcement, catchesUp[index]) : null;
+        if (rideable && announcement.IsTrain && Hit.HoveringRect(buttonOrigin, buttonOrigin + new Vector2(buttonWidth, buttonHeight)))
+            hint += "\nAuto-join · " + AutoJoinReason(announcement, nowUtc, reachabilities[index]);
         ImGui.SetCursorScreenPos(buttonOrigin);
         var clicked = PillButton.Draw(RideButtonId, label, Styling.AccentMint, rideable ? PillButton.Emphasis.Filled : PillButton.Emphasis.Ghost,
-            icon, rideable, RideButtonHeight, rideable ? TrainTexts.RideHint(announcement, catchesUp[index]) : null);
+            icon, rideable, RideButtonHeight, hint);
         ImGui.PopID();
         if (clicked)
         {
@@ -188,7 +191,7 @@ internal static class FeedCard
         }
 
         var badgeMidY = top + lineHeight * 0.5f;
-        var textX = x + Badge.DrawLeft(drawList, GroupLabels.Name(announcement.Group), GroupLabels.Color(announcement.Group), x, badgeMidY) + BadgeGap * scale;
+        var textX = x + Badge.DrawLeft(drawList, GroupLabels.Name(announcement), GroupLabels.Color(announcement.Group), x, badgeMidY) + BadgeGap * scale;
         if (!homeRegion[index])
         {
             textX += Badge.DrawLeft(drawList, RegionLabels.Name(announcement.World.Region), Styling.AccentRose, textX, badgeMidY) + BadgeGap * scale;
@@ -232,6 +235,19 @@ internal static class FeedCard
         ImGui.SetCursorScreenPos(new Vector2(x, y));
         ImGui.Dummy(new Vector2(width, rowHeight));
         return y + rowHeight;
+    }
+
+    // A Ride button can be available even when automatic travel was intentionally skipped.
+    private static string AutoJoinReason(in Announcement item, DateTime now, Reachability reach)
+    {
+        var plugin = Plugin.Instance;
+        if (item.ManualOnly) return "Manual listing";
+        if (item.AutoJoinRetired || plugin.Controller.AutoJoinSkips(item.Id)) return "Already taken, stopped or superseded";
+        if (plugin.Configuration.SuspendAutoJoin) return "Suspended";
+        if (!plugin.Configuration.MatchesAnnouncement(item)) return "No selected expansion in " + item.RouteLabel;
+        var verdict = RideRules.EvaluateAutoRules(item, now, reach);
+        if (verdict != RideVerdict.Rideable) return RideRules.Explain(verdict);
+        return plugin.Controller.QueuedTrain?.Id == item.Id ? "Queued for travel" : "Eligible for the next check";
     }
 
     // The row up to its action button, lit while hovered; drawn before the row's text so the light sits behind it.

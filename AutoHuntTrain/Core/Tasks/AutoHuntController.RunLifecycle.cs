@@ -285,7 +285,7 @@ internal sealed partial class AutoHuntController
             || !RideRules.TryReachability(next.World, out var reachability)
             || reachability is not (Reachability.SameWorld or Reachability.SameDataCenter)) return false;
 
-        var group = ExpansionGroups.Name(next.Group);
+        var group = next.RouteLabel;
         Diag($"Staying for the newest {group} train on {next.World.Name}.");
         ECommons.DalamudServices.Svc.Chat.Print($"{AhtConstants.LogPrefix} Staying for the {group} train on {next.World.Name}.");
         return true;

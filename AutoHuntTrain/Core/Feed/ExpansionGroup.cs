@@ -1,4 +1,3 @@
-using AutoHuntTrain.Core.Localization;
 using AutoHuntTrain.Core.Marks;
 
 namespace AutoHuntTrain.Core.Feed;
@@ -12,7 +11,18 @@ public enum ExpansionGroup : byte
     Dawntrail,
 }
 
-internal static class ExpansionGroups
+// Stored separately from the first group so existing feed and transfer records remain readable.
+[Flags]
+public enum ExpansionSet : byte
+{
+    None = 0,
+    Centurio = 1,
+    Shadowbringers = 2,
+    Endwalker = 4,
+    Dawntrail = 8,
+}
+
+internal static partial class ExpansionGroups
 {
     public const int Count = 4;
 
@@ -23,6 +33,7 @@ internal static class ExpansionGroups
         new("Centurio", ExpansionGroup.Centurio),
         new("ARR", ExpansionGroup.Centurio),
         new("A Realm Reborn", ExpansionGroup.Centurio),
+        new("Realm Reborn", ExpansionGroup.Centurio),
         new("HW", ExpansionGroup.Centurio),
         new("Heavensward", ExpansionGroup.Centurio),
         new("SB", ExpansionGroup.Centurio),
@@ -38,41 +49,47 @@ internal static class ExpansionGroups
 
     private static readonly string[] names = ["Centurio", "Shadowbringers", "Endwalker", "Dawntrail"];
 
-    // The relay's kind is one name, or a list of them; the first one recognized names the group.
+    internal static ExpansionSet For(ExpansionGroup group)
+        => (uint)group < Count ? (ExpansionSet)(1 << (int)group) : ExpansionSet.None;
+
+    // The primary group is retained for legacy display, starts and single-event lookups.
     public static bool TryParse(string huntKind, out ExpansionGroup group)
+        => TryParse(huntKind, out group, out _);
+
+    internal static bool TryParse(string huntKind, out ExpansionGroup first, out ExpansionSet groups)
     {
-        group = default;
-        var start = 0;
-        while (start <= huntKind.Length)
+        first = default;
+        groups = ExpansionSet.None;
+        foreach (var part in huntKind.AsSpan().SplitAny(listSeparators))
         {
-            var end = huntKind.IndexOfAny(listSeparators, start);
-            if (end < 0)
-            {
-                end = huntKind.Length;
-            }
-
-            if (TryMatch(huntKind.AsSpan(start, end - start).Trim(), out group))
-            {
-                return true;
-            }
-
-            start = end + 1;
+            if (!TryMatch(huntKind.AsSpan()[part].Trim(), out var found)) continue;
+            if (groups == ExpansionSet.None) first = found;
+            groups |= For(found);
         }
-
-        return false;
+        return groups != ExpansionSet.None;
     }
+
+    // Old feed snapshots retained HuntAlerts' structured Hunt header but only one parsed group.
+    // Never infer membership from prose, map names, or an unrelated header.
+    internal static ExpansionSet FromHeader(string message, ExpansionGroup primary)
+    {
+        var declared = AnnouncementBody.ReadHeaderField(message, "Hunt");
+        return TryParse(declared, out _, out var groups) && (groups & For(primary)) != 0
+            ? groups : ExpansionSet.None;
+    }
+
+    // Compact, cached badge text. This is membership, not a prediction of the route order.
+    private static readonly string[] combinations = Enumerable.Range(0, 1 << Count).Select(bits =>
+    {
+        string[] badges = ["Centurio", "ShB", "EW", "DT"];
+        return string.Join(" + ", badges.Where((_, index) => (bits & (1 << index)) != 0));
+    }).ToArray();
+
+    internal static string Label(ExpansionSet groups)
+        => combinations[(int)groups & ((1 << Count) - 1)];
 
     public static string Name(ExpansionGroup group)
         => (uint)group < (uint)names.Length ? names[(int)group] : names[0];
-
-    // The group's name in the plugin language, for text a player reads.
-    public static string LocalName(ExpansionGroup group) => group switch
-    {
-        ExpansionGroup.Centurio => Loc.T(L.Details.GroupCenturio),
-        ExpansionGroup.Shadowbringers => Loc.T(L.Details.GroupShadowbringers),
-        ExpansionGroup.Endwalker => Loc.T(L.Details.GroupEndwalker),
-        _ => Loc.T(L.Details.GroupDawntrail),
-    };
 
     // Centurio spans three expansions, so its kind is only known once a flag names a zone.
     public static ExpansionKind? ToExpansionKind(ExpansionGroup group) => group switch

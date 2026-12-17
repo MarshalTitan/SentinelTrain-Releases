@@ -59,6 +59,16 @@ public sealed partial class Configuration
         RideDawntrail = false;
     }
 
+    // Selection qualifies the whole announced train. It never filters an active conductor's flags.
+    internal bool MatchesAnnouncement(in Announcement announcement)
+    {
+        if (!announcement.IsTrain) return IsGroupEnabled(announcement.Group);
+        return (RideShadowbringers && announcement.Includes(ExpansionGroup.Shadowbringers))
+            || (RideEndwalker && announcement.Includes(ExpansionGroup.Endwalker))
+            || (RideDawntrail && announcement.Includes(ExpansionGroup.Dawntrail))
+            || (RideCenturio && announcement.Includes(ExpansionGroup.Centurio));
+    }
+
     public bool IsGroupEnabled(ExpansionGroup group) => group switch
     {
         ExpansionGroup.Centurio => RideCenturio,

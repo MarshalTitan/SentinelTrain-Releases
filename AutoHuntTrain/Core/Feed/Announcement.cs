@@ -35,7 +35,17 @@ internal readonly record struct Announcement(
     // Train is the zero value so every existing Announcement constructor continues to create a train unless a builder
     // explicitly identifies another kind of hunt event.
     public AnnouncementKind Kind { get; init; }
-    public bool CombinedTrain { get; init; }
+    public ExpansionSet ListedGroups { get; init; }
+    internal ExpansionSet Groups => ExpansionGroups.For(Group) | (IsTrain ? ListedGroups : ExpansionSet.None);
+    internal bool Includes(ExpansionGroup candidate) => (Groups & ExpansionGroups.For(candidate)) != 0;
+    internal bool HasMultipleGroups => Groups != ExpansionGroups.For(Group);
+    internal string RouteLabel => HasMultipleGroups ? ExpansionGroups.Label(Groups) : ExpansionGroups.Name(Group);
+    private readonly bool combinedTrain;
+    public bool CombinedTrain
+    {
+        get => combinedTrain || HasMultipleGroups;
+        init => combinedTrain = value;
+    }
     public bool ManualOnly { get; init; }
 
     // HuntAlerts supplies the BNpcName row ID for one-off S-rank alerts. Trains do not name one fixed creature.
@@ -77,7 +87,7 @@ internal readonly record struct Announcement(
         => IsTrain
             && other.IsTrain
             && other.World.Id == World.Id
-            && other.Group == Group
+            && (other.Group == Group || other.Groups == Groups)
             && (other.StartAtUtc - StartAtUtc).Duration() <= tolerance;
 
     // A post with no start is often followed by one that gives it, such as "starting in 10 minutes"; that post is the
@@ -88,7 +98,7 @@ internal readonly record struct Announcement(
             && later.IsTrain
             && !later.StartIsGuessed
             && later.World.Id == World.Id
-            && later.Group == Group
+            && (later.Group == Group || later.Groups == Groups)
             && (later.PostedAtUtc - PostedAtUtc).Duration() <= window
             && later.StartAtUtc >= StartAtUtc
             && later.StartAtUtc - StartAtUtc <= startLimit;

@@ -64,7 +64,7 @@ internal static class TrainRelay
             var creature = announcement.CreatureNameOr(string.Empty);
             var subject = announcement.IsSRank
                 ? $"S rank {creature}"
-                : $"{ExpansionGroups.Name(announcement.Group)} train";
+                : $"{announcement.RouteLabel} train";
             var custom = CustomTemplate(announcement).Length > 0 ? " in your own relay text" : string.Empty;
             RunLog.Info($"Relay: posted {subject} on {announcement.World.Name} to {command}{(flagged ? " with the map flag" : string.Empty)}{custom}: {line}");
             return true;
@@ -124,7 +124,7 @@ internal static class TrainRelay
 
     private static RelayFacts Facts(in Announcement announcement, bool flagged)
         => new(
-            ExpansionGroups.LocalName(announcement.Group),
+            ExpansionGroups.LocalName(announcement),
             announcement.CreatureNameOr(string.Empty),
             announcement.World.Name,
             TrainFacts.StartZone(announcement),

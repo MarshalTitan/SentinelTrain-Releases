@@ -49,13 +49,13 @@ internal sealed class ARankMonitor : IDisposable
         kill = default;
         if (!plan.IsTrain || !Plugin.Instance.Configuration.UseSonarCatchUp) return false;
         var expansion = ExpansionGroups.ToExpansionKind(plan.Group);
-        if (!expansion.HasValue && plan.NamesTerritory)
+        if (!plan.CombinedTrain && !expansion.HasValue && plan.NamesTerritory)
         {
             expansion = Tasks.AutoRide.ExpansionOf(plan.TerritoryId);
             if (expansion is not (ExpansionKind.ARR or ExpansionKind.HW or ExpansionKind.SB)) return false;
         }
 
-        return kills.Latest(plan.World.Id, expansion, plan.EarliestStartAtUtc, plan.StartAtUtc, now, after, out kill);
+        return kills.Latest(plan, now, after, out kill, expansion);
     }
 
     internal ARankMonitor() => Svc.Chat.ChatMessage += OnChat;

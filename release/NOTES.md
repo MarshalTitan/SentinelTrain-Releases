@@ -1,5 +1,5 @@
-Sentinel Train 0.1.0.12 fixes a missed final stop at the Ondo Cups in the Tempest. Train measures aetheryte arrivals horizontally and keeps checking uncertain stops for up to 45 seconds after a successful landing. A matching Sonar Echo sighting can confirm the stop during that wait.
+Sentinel Train 0.1.0.13 checks every expansion in a HuntAlerts train announcement. With only Shadowbringers selected, a solo ShB train, an EW + ShB double or a DT + EW + ShB triple qualifies in any order. A train limited to EW and DT stays manual. Snooze, suspension, data center and travel rules still apply.
 
-An identified conductor can announce **Last mark** or **Final mark** on a link or within 45 seconds of their latest link. A thank-you can still start the normal end-of-train countdown. S-rank warnings, withdrawals, dead marks and map checks still take priority.
+Selection controls boarding. Train follows the verified conductor through the full run, including the other announced expansions. Sonar catch-up uses the latest matching A-rank death across that route. The train list shows the combination, and hovering over **Ride** explains the auto-join decision.
 
-**Plugins** (`/strain deps`) shows Sonar’s status, installed version and the latest A-rank chat status. Sonar is required for regional reports and catch-up. Local riding and knockout recovery still work independently. Use **Configure** to open **Hunts → Chat Reports Configuration**, turn on **Show reports in game chat** and **Show death reports**, and select **Echo**. Set the desired expansions to **Region** under hunt notifications.
+Ul'dah standby now checks the aetheryte on the map and yields to the next queued train. This update includes the final-mark and Sonar fixes from 0.1.0.12.

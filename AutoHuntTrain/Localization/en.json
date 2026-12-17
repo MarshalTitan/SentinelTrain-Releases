@@ -608,7 +608,7 @@
   "feed.settings.autoJoinShb": "Auto-join Shadowbringers trains",
   "feed.settings.autoJoinEw": "Auto-join Endwalker trains",
   "feed.settings.autoJoinDt": "Auto-join Dawntrail trains",
-  "feed.settings.autoJoinHelp": "Trains of this expansion are joined without a click when they pass the rules below. Every train can always be ridden with its Ride button.",
+  "feed.settings.autoJoinHelp": "Auto-join a solo, double or triple train if it includes this expansion and passes your travel rules. Once aboard, follow the conductor through the full route.",
   "feed.settings.dataCenters": "Allowed data centers",
   "feed.settings.dataCentersHelp": "Auto-join and the train notifications take only trains on the ticked data centers, and the My data centers view lists only them. With none ticked, only your home data center counts.",
   "feed.allHidden": "Trains were announced, but none on your allowed data centers. Pick My region or Everywhere to see the others.",

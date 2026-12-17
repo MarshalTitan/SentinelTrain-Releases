@@ -136,7 +136,7 @@ internal sealed partial class AutoHuntController
     public bool StartRide(Announcement announcement, bool automatic = false)
     {
         if (!announcement.IsTrain || !CanAcquireRide()) return false;
-        var group = ExpansionGroups.Name(announcement.Group);
+        var group = announcement.RouteLabel;
         var world = announcement.World;
         if (Running)
         {
@@ -200,7 +200,7 @@ internal sealed partial class AutoHuntController
         resumed.CrossedDataCenter = true;
         resumed.ResumeJourney = true;
         RideAnnouncement(announcement, resumed, "resuming after the data center transfer");
-        RideChat.PrintStart($"{AhtConstants.LogPrefix} Picking the {ExpansionGroups.Name(announcement.Group)} train on {announcement.World.Name} back up after the data center transfer.");
+        RideChat.PrintStart($"{AhtConstants.LogPrefix} Picking the {announcement.RouteLabel} train on {announcement.World.Name} back up after the data center transfer.");
         return true;
     }
 
@@ -227,7 +227,7 @@ internal sealed partial class AutoHuntController
             if (QueuedTrain is { } next && !next.Order.NewerThan(announcement.Order)) QueuedTrain = null;
         }
         RememberTaken(announcement.Id);
-        BeginRun(newSession, owning => new AutoRide(owning, progress, Plugin.Instance.Flags, announcement), $"{verb} the {ExpansionGroups.Name(announcement.Group)} train on {world.Name} ({world.DataCenterName}) starting {announcement.StartAtUtc:HH:mm}Z");
+        BeginRun(newSession, owning => new AutoRide(owning, progress, Plugin.Instance.Flags, announcement), $"{verb} the {announcement.RouteLabel} train on {world.Name} ({world.DataCenterName}) starting {announcement.StartAtUtc:HH:mm}Z");
     }
 
     private static string StartText(in Announcement announcement)

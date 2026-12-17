@@ -129,7 +129,7 @@ internal static class RideRules
             return RideVerdict.Snoozed;
         }
 
-        if (configuration.SuspendAutoJoin || !configuration.IsGroupEnabled(announcement.Group))
+        if (configuration.SuspendAutoJoin || !configuration.MatchesAnnouncement(announcement))
         {
             return RideVerdict.AutoJoinOff;
         }

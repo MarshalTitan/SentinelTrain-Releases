@@ -257,7 +257,7 @@ internal sealed class FeedListener : IDisposable
         problem = string.Empty;
         var now = DateTime.UtcNow;
         var text = AnnouncementText.StripEmoji(message.Message ?? string.Empty);
-        if (!ExpansionGroups.TryParse(message.HuntKind ?? string.Empty, out var group))
+        if (!ExpansionGroups.TryParse(message.HuntKind ?? string.Empty, out var group, out var groups))
         {
             problem = $"unknown hunt kind '{message.HuntKind}'";
             return false;
@@ -277,8 +277,9 @@ internal sealed class FeedListener : IDisposable
             return false;
         }
 
+        groups |= ExpansionGroups.FromHeader(text, group);
         ResolvePlace(message, out var aetheryteId, out var territoryId);
-        if (territoryId == 0 && TryReadStartZone(text, group, world, out var namedZone))
+        if (territoryId == 0 && TryReadStartZone(text, group, groups, world, out var namedZone))
         {
             territoryId = namedZone;
         }
@@ -288,6 +289,7 @@ internal sealed class FeedListener : IDisposable
         announcement = new Announcement(nextId++, now, postedAt, world, group, startAt, aetheryteId, territoryId, instance, coordinates, ReadConductor(text, world), text)
         {
             StartSource = source,
+            ListedGroups = groups,
             CombinedTrain = Core.Marks.TrainCompletion.DeclaresMultiple(message.HuntKind ?? string.Empty),
             EarliestStartAtUtc = earliestAt,
         };
@@ -386,7 +388,7 @@ internal sealed class FeedListener : IDisposable
     // HuntAlerts sends a zone's id only with an aetheryte it recognised, though its header still names the start zone it
     // was told, as in "Start Zone: Heritage Found" over "Aetheryte: Unknown"; failing that, the one zone of the train's
     // expansion the post names is the start.
-    private static bool TryReadStartZone(string text, ExpansionGroup group, in WorldInfo world, out uint territoryId)
+    private static bool TryReadStartZone(string text, ExpansionGroup group, ExpansionSet groups, in WorldInfo world, out uint territoryId)
     {
         var header = AnnouncementBody.ReadHeaderField(text, AnnouncementBody.StartZoneLabel);
         if (header.Length > 0 && TrainRoutes.TryFindZoneNamed(header, out territoryId))
@@ -395,7 +397,7 @@ internal sealed class FeedListener : IDisposable
             return true;
         }
 
-        if (TrainRoutes.TryFindOnlyZoneNamedIn(group, text, AnnouncementBody.BodyStart(text), out territoryId))
+        if (TrainRoutes.TryFindOnlyZoneNamedIn(groups, text, AnnouncementBody.BodyStart(text), out territoryId))
         {
             RunLog.Debug($"Feed: the relay gave no start zone for the {ExpansionGroups.Name(group)} train on {world.Name}; the post names {TerritoryNames.Of(territoryId)}");
             return true;
@@ -532,6 +534,8 @@ internal sealed class FeedListener : IDisposable
     private static Announcement FillDetails(in Announcement existing, in Announcement announcement)
         => existing with
         {
+            ListedGroups = existing.Groups | announcement.Groups,
+            CombinedTrain = existing.CombinedTrain || announcement.CombinedTrain,
             Conductor = existing.NamesConductor ? existing.Conductor : announcement.Conductor,
             AetheryteId = existing.NamesAetheryte ? existing.AetheryteId : announcement.AetheryteId,
             TerritoryId = existing.NamesTerritory ? existing.TerritoryId : announcement.TerritoryId,
@@ -703,7 +707,7 @@ internal sealed class FeedListener : IDisposable
         var lead = announcement.LeadAt(DateTime.UtcNow).TotalMinutes;
         var window = announcement.NamesStartWindow ? $"{announcement.EarliestStartAtUtc:HH:mm}-" : string.Empty;
         var conductor = announcement.NamesConductor ? $", conductor {Conductor.Describe(announcement.Conductor)}" : ", no conductor named";
-        return $"Feed: {ExpansionGroups.Name(announcement.Group)} train on {announcement.World.Name} ({announcement.World.DataCenterName}) starting {window}{announcement.StartAtUtc:HH:mm}Z ({lead:F0} min from now, {StartSourceText(announcement)}) in {place}{stop}{instance}{conductor}";
+        return $"Feed: {announcement.RouteLabel} train on {announcement.World.Name} ({announcement.World.DataCenterName}) starting {window}{announcement.StartAtUtc:HH:mm}Z ({lead:F0} min from now, {StartSourceText(announcement)}) in {place}{stop}{instance}{conductor}";
     }
 
     private static string StartSourceText(in Announcement announcement) => announcement.StartSource switch
