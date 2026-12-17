@@ -86,16 +86,29 @@ internal sealed class PluginsPage
         var label = silent ? Loc.T(L.Plugins.NotAnswering) : loaded ? "Loaded"
             : observed is not null ? "Disabled" : "Not installed";
         var tone = silent ? SentinelCardTone.Warning : loaded ? SentinelCardTone.Enabled : SentinelCardTone.Neutral;
+        var sonar = plugin == ExternalPlugin.Sonar;
         var details = new List<string>
         {
             Loc.T(info.Required ? L.Plugins.Required : L.Plugins.Optional),
-            Loc.T(L.Plugins.RepoHint, info.RepoUrl),
         };
+        if (sonar)
+        {
+            if (!loaded)
+                details.Add("Open /xlplugins and search for Sonar in the default list.");
+            details.Add("Hunts > Chat Reports Configuration · Enable game chat and death reports. Select Echo.");
+            details.Add("Set A and S notifications to Region for the expansions you ride.");
+            if (loaded) details.Add(Plugin.Instance.ARanks.ChatStatus);
+        }
+        else
+            details.Add(Loc.T(L.Plugins.RepoHint, info.RepoUrl));
         if (observed is not null)
             details.Add("Installed version: " + observed.Version);
 
-        SentinelCardAction repository = new("Repository", true, () => UrlActions.OpenInBrowser(info.RepoUrl));
-        SentinelCardAction? install = loaded ? null : new(installing ? Loc.T(L.Plugins.Installing) : Loc.T(L.Plugins.Install),
+        SentinelCardAction primary = sonar
+            ? new(loaded ? "Configure" : "Open installer", true,
+                () => Plugin.CommandManager.ProcessCommand(loaded ? "/sonarconfig" : "/xlplugins"))
+            : new("Repository", true, () => UrlActions.OpenInBrowser(info.RepoUrl));
+        SentinelCardAction? install = loaded || sonar ? null : new(installing ? Loc.T(L.Plugins.Installing) : Loc.T(L.Plugins.Install),
             !installing, () => { _ = PluginInstaller.Install(plugin); });
 
         var start = ImGui.GetCursorScreenPos();
@@ -104,9 +117,9 @@ internal sealed class PluginsPage
             .Push(ImGuiCol.Button, SentinelModernPalette.SurfaceRaised)
             .Push(ImGuiCol.ButtonHovered, SentinelModernPalette.SurfaceHover);
         SentinelStatusCard.Draw(info.InternalName, info.DisplayName, label, tone, ImGuiHelpers.GlobalScale,
-            Purpose(plugin), details, install ?? repository, install is null ? null : repository);
+            Purpose(plugin), details, install ?? primary, install is null ? null : primary);
         var end = new Vector2(start.X + width, ImGui.GetCursorScreenPos().Y);
         if (ImGui.IsWindowHovered() && ImGui.IsMouseHoveringRect(start, end) && ImGui.IsMouseClicked(ImGuiMouseButton.Right))
-            ImGui.SetClipboardText(info.RepoUrl);
+            ImGui.SetClipboardText(sonar ? (loaded ? "/sonarconfig" : "/xlplugins") : info.RepoUrl);
     }
 }

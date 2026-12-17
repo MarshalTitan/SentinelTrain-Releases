@@ -8,6 +8,8 @@
     <PackageReference Include="xunit" Version="2.9.3" />
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
     <Compile Include="../../AutoHuntTrain/Core/FrameworkUpdates.cs" Link="FrameworkUpdates.cs" />
+    <Compile Include="../../AutoHuntTrain/Core/Travel/GroundDistance.cs" Link="GroundDistance.cs" />
+    <Compile Include="../../AutoHuntTrain/Core/Train/TrainEndPhrases.cs" Link="TrainEndPhrases.cs" />
     <Compile Include="../../AutoHuntTrain/Core/Travel/JourneyPlan.cs" Link="JourneyPlan.cs" />
     <Compile Include="../../AutoHuntTrain/ConfigEnums.cs" Link="ConfigEnums.cs" />
     <Compile Include="../../AutoHuntTrain/Configuration.Feed.cs" Link="Configuration.Feed.cs" />

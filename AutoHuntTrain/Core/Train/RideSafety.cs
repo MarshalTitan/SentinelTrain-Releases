@@ -24,6 +24,7 @@ internal static class RideSafety
     // enlarge the default trust radius for arbitrary links or duplicate detection.
     internal const float StopRadius = 32f;
     internal const int ReviewSeconds = 3;
+    internal const int EvidenceSeconds = 45;
     // Preserve an explicitly longer late-join window. A short or disabled replay window
     // must not drop a freshly posted live flag during review or a fight.
     internal static bool CanDepart(DateTime posted, DateTime now, int lateJoinSeconds)
@@ -46,7 +47,7 @@ internal static class RideSafety
         if ((signal & RankSignal.S) != 0) return s ? RideStop.CrystalOnly : RideStop.Reject;
         if ((signal & RankSignal.A) != 0) return a ? RideStop.FollowA : RideStop.Reject;
         if (!a) return RideStop.CrystalOnly;
-        // "Next Mark" is a train direction only after the speaker is independently
+        // A mark direction is trusted only after the speaker is independently
         // identified. Plain links at a shared point still need A evidence in strict mode.
         if (conductor && nextMark) return RideStop.FollowA;
         return s && strict ? RideStop.AwaitEvidence : RideStop.FollowA;
@@ -124,6 +125,7 @@ internal readonly record struct RideSpeaker(string Name, uint Home, uint World);
 internal sealed class LinkReview
 {
     internal bool Withdrawn;
+    internal bool FinalMark;
     internal RankSignal Signal;
     internal bool CrystalOnly { get; private set; }
     internal uint NamedA;
@@ -140,7 +142,7 @@ internal sealed class LinkReview
         if (!site.Valid) return RideStop.Reject;
         if ((reports & RankSignal.Dead) != 0) deadInstances |= 1 << site.Instance;
         if (KnownDead(site.Instance)) return RideStop.Reject;
-        var result = RideSafety.Classify(site, Signal, reports, strict, conductor, nextMark);
+        var result = RideSafety.Classify(site, Signal, reports, strict, conductor, nextMark || (conductor && FinalMark));
         if (result == RideStop.CrystalOnly) CrystalOnly = true;
         // Keep an S detour pinned through report expiry and changes of instance.
         return CrystalOnly && result != RideStop.Reject ? RideStop.CrystalOnly : result;
@@ -189,7 +191,8 @@ internal sealed class RideCalls
 
     // A direction in a separate message can precede the link or retract the last Shout/Yell copies.
     // A stranger cannot retract, authorize or consume another player's next link.
-    internal bool Speak(RideSpeaker speaker, DateTime now, string text, RankSignal named = RankSignal.None, uint nameId = 0)
+    internal bool Speak(RideSpeaker speaker, DateTime now, string text, RankSignal named = RankSignal.None,
+        uint nameId = 0, bool allowFinalMark = true)
     {
         var next = Next.IsMatch(text);
         var withdraw = Withdraw.IsMatch(text);
@@ -199,6 +202,20 @@ internal sealed class RideCalls
         {
             hint &= RankSignal.S;
             nameId = 0;
+        }
+        // The conductor may announce the last mark while riders are loading. Attach
+        // this only to their latest link, never to the next one or another speaker.
+        // Return false so the same line can still start the normal farewell timer.
+        if (!withdraw && allowFinalMark && ConductorEvidence.CallsFinalMark(text))
+        {
+            if (speakers.TryGetValue(speaker, out var prior) && prior.LastReview is { Withdrawn: false } last
+                && now >= prior.LastLink && now - prior.LastLink <= TimeSpan.FromSeconds(RideSafety.EvidenceSeconds))
+            {
+                last.FinalMark = true;
+                last.Signal |= hint & RankSignal.S;
+                if (nameId != 0) last.NamedA = nameId;
+            }
+            return false;
         }
         if (!withdraw && hint == RankSignal.None) return false;
         var state = For(speaker, now);
@@ -212,6 +229,16 @@ internal sealed class RideCalls
         {
             state.IgnoreUntil = now + NextWindow;
             return true;
+        }
+        // A delayed correction must still veto a final call after the shorter
+        // duplicate/retraction window. An explicit "ignore next" was handled above.
+        if (state.Recent.Count == 0 && state.LastReview is { } previous
+            && (withdraw || (hint & RankSignal.S) != 0) && now >= state.LastLink
+            && now - state.LastLink <= TimeSpan.FromSeconds(RideSafety.EvidenceSeconds))
+        {
+            previous.Withdrawn |= withdraw;
+            previous.Signal |= hint & RankSignal.S;
+            if (previous.FinalMark || withdraw) return withdraw;
         }
         if (state.Recent.Count > 0 && (withdraw || (hint & RankSignal.S) != 0
             || now - state.Recent[^1].At <= TimeSpan.FromSeconds(RideSafety.ReviewSeconds)))
@@ -244,6 +271,7 @@ internal sealed class RideCalls
         var review = new LinkReview
         {
             Withdrawn = now <= state.IgnoreUntil || Withdraw.IsMatch(text),
+            FinalMark = ConductorEvidence.CallsFinalMark(text),
             Signal = (ConductorEvidence.IsChatter(text) ? Rank(text) & RankSignal.S : Rank(text))
                 | (now <= state.HintUntil ? state.Hint : RankSignal.None),
             NamedA = now <= state.HintUntil ? state.NamedA : 0
@@ -255,6 +283,7 @@ internal sealed class RideCalls
             && MathF.Abs(next.X - last.X) <= RideSafety.Radius && MathF.Abs(next.Z - last.Z) <= RideSafety.Radius)
         {
             prior.Withdrawn |= review.Withdrawn;
+            prior.FinalMark |= review.FinalMark;
             prior.Signal |= review.Signal;
             if (review.NamedA != 0) prior.NamedA = review.NamedA;
             review = prior;

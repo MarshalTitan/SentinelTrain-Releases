@@ -326,7 +326,7 @@ internal sealed class FlagListener : IDisposable
         var speaker = new RideSpeaker(name, worldId, Svc.PlayerState.CurrentWorld.RowId);
         var namedA = 0u;
         var hint = Spoken is null ? RankSignal.None : NamedRank(text, out namedA);
-        if (calls.Speak(speaker, DateTime.UtcNow, text, hint, namedA)) return;
+        if (calls.Speak(speaker, DateTime.UtcNow, text, hint, namedA, allowFinalMark: Listening(chatType))) return;
         Spoken?.Invoke(new SpokenLine(name, worldId, chatType, text));
     }
 

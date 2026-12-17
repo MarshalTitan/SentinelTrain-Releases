@@ -11,6 +11,8 @@ public static class PluginInstaller
 
     public static async Task<bool> Install(ExternalPlugin plugin)
     {
+        // Built-in plugins are managed by Dalamud, without adding a custom repository.
+        if (string.IsNullOrEmpty(ExternalPlugins.Catalog[plugin].RepoUrl)) return false;
         if (!InFlight.Add(plugin)) return false;
         try
         {

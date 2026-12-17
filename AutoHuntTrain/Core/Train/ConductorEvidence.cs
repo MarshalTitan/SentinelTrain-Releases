@@ -16,6 +16,10 @@ internal sealed class ConductorEvidence
     private static readonly Regex Chatter = Pattern(@"\b(lfg|lfp|inv(?:ite)?\s+(?:me|pls|please)|where(?:'s| is| are)|anyone know|is this|are we|can (?:we|i)|looking for (?:a )?(?:party|group))\b|[?？]");
     private static readonly Regex Staging = Pattern(@"\b(regroup|meet (?:up|at|here)|gather (?:at|here|up)|start(?:s|ing)? (?:at|in)|start(?:ing)? (?:point|location)|aetheryte|wait (?:at|here))\b");
     private static readonly Regex NextMark = Pattern(@"\bnext\s+mark\b");
+    // Limit this to present-tense announcements. Recalling a previous kill, asking
+    // a question or just thanking the train is not a direction to approach a mark.
+    private static readonly Regex FinalMark = Pattern(@"^[^\p{L}\p{N}]*(?:(?:this is|here is|here['’]s)\s+)?(?:(?:the|our)\s+)?(?:last|final)\s+mark\b(?:\s+of\s+(?:this|the|our)\s+train)?(?:\s*$|\s*[^\p{L}\p{N}\s])");
+    private static readonly Regex CompletedOrSkipped = Pattern(@"\b(?:dead|down|gone|killed|defeated|skip|skipping|cancelled|canceled)\b");
     private static readonly Regex Directives = Pattern(@"\b(next (?:mark|stop|zone|instance|up)|(?:hold|wait) (?:pull|pulls|for pull)|(?:do not|don[’']t) (?:early )?pull|pull(?:ing)? (?:at|in|now)|switch (?:to )?instance|move (?:to|out)|train (?:starts|leaves|departs)|gather (?:at|here|up)|regroup (?:at|here)|meet (?:at|here)|starting in)\b");
 
     private sealed class Candidate
@@ -34,6 +38,8 @@ internal sealed class ConductorEvidence
     private static Regex Pattern(string pattern) => new(pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     internal static bool CallsNextMark(string text)
         => NextMark.IsMatch(text) && !IsChatter(text) && !IsStaging(text);
+    internal static bool CallsFinalMark(string text)
+        => FinalMark.IsMatch(text) && !CompletedOrSkipped.IsMatch(text) && !IsChatter(text) && !IsStaging(text);
     internal static bool IsInstruction(string text) => !Chatter.IsMatch(text) && Directives.IsMatch(text);
     internal static bool IsStaging(string text) => Staging.IsMatch(text);
     internal static bool IsChatter(string text) => Chatter.IsMatch(text);

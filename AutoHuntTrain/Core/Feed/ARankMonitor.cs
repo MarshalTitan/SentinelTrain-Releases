@@ -1,4 +1,5 @@
 using AutoHuntTrain.Core.Marks;
+using AutoHuntTrain.Core.External;
 using AutoHuntTrain.Core.Ipc;
 using Dalamud.Game.ClientState.Objects.Types;
 using AutoHuntTrain.Core.Travel;
@@ -65,7 +66,7 @@ internal sealed class ARankMonitor : IDisposable
         if (!Svc.ClientState.IsLoggedIn) return;
         var sender = FlagListener.OriginalSender(chat);
         if (sender.TextValue != "Sonar" || sender.Payloads.Any(p => p is PlayerPayload)
-            || !Svc.PluginInterface.InstalledPlugins.Any(p => p.InternalName == "SonarPlugin" && p.IsLoaded)) return;
+            || !ExternalPlugins.IsInstalled(ExternalPlugin.Sonar)) return;
         var message = FlagListener.OriginalBody(chat);
         var fullText = message.TextValue;
         if (fullText.StartsWith("Rank A: ", StringComparison.Ordinal))

@@ -163,26 +163,36 @@ internal sealed partial class AutoRide
         if (flag.NamesInstance && (!await SwitchToInstance(flag.Instance, label,
                 () => !hasPending && !conductorEnded && StillOurs(flag) && Inspect(flag) != RideStop.Reject)
             || !RideSafety.InstanceMatches(flag.Instance, LifestreamIPC.Instance.CurrentInstance()))) return false;
-        if (!await WaitUntilTimed(() => Svc.ClientState.TerritoryType == flag.TerritoryId
-            && WithinReach(crystal.Position, AtAetheryteMeters), 10_000, label)) return false;
-        if (CancelToken.IsCancellationRequested || hasPending || conductorEnded || !StillOurs(flag)) return false;
+        bool CurrentStop() => !CancelToken.IsCancellationRequested && !hasPending && !conductorEnded
+            && Svc.ClientState.TerritoryType == flag.TerritoryId && StillOurs(flag)
+            && (!flag.NamesInstance || RideSafety.InstanceMatches(flag.Instance, LifestreamIPC.Instance.CurrentInstance()));
+        // A direct teleport has succeeded. An ambiguous flag can be confirmed while the
+        // map is loading, independently of whether the crystal marker is exact.
+        if (!CurrentStop()) return false;
         progress.SetRidePhase(RidePhase.WaitingForFlag);
         if (!detour)
         {
             // A report can arrive while changing maps. A later conductor link always takes priority.
-            Status = $"At {crystal.Name} · waiting for A-rank confirmation";
-            var until = Environment.TickCount64 + 45_000;
-            while (!CancelToken.IsCancellationRequested && !hasPending && !conductorEnded
-                && StillOurs(flag) && Environment.TickCount64 < until)
+            Status = $"Waiting for A-rank confirmation in {zone}";
+            var until = Environment.TickCount64 + RideSafety.EvidenceSeconds * 1_000;
+            while (CurrentStop() && Environment.TickCount64 < until)
             {
                 decision = Inspect(flag);
-                if (decision == RideStop.FollowA) return true;
+                if (decision == RideStop.FollowA)
+                {
+                    Diag($"{label}: A-rank stop confirmed in {zone}. Resuming the conductor's flag.");
+                    return true;
+                }
                 if (decision != RideStop.AwaitEvidence) break;
                 await NextFrame(WaitPollFrames);
             }
+            if (decision == RideStop.AwaitEvidence && CurrentStop())
+                Diag($"{label}: no A-rank confirmation within {RideSafety.EvidenceSeconds}s in {zone}. Waiting for a new link.");
         }
-        if (decision == RideStop.CrystalOnly && !CancelToken.IsCancellationRequested)
+        if (decision == RideStop.CrystalOnly && CurrentStop())
         {
+            if (!await WaitUntilTimed(() => !CurrentStop() || AtAetheryteMarker(crystal.Position), 10_000, label)
+                || !CurrentStop()) return false;
             holdStatus = $"S detour · waiting at {crystal.Name} for the next train link";
             Diag($"{label}: S detour in {zone}. Staying at {crystal.Name} for the next link.");
             CountFlag(flag);
@@ -198,7 +208,8 @@ internal sealed partial class AutoRide
         {
             if (!CancelToken.IsCancellationRequested)
             {
-                session.LastSettledFlagAtUtc = flag.PostedAtUtc;
+                if (!hasPending || !RideSafety.IsInstanceCorrection(flag.Review, flag.Instance, pending.Review, pending.Instance))
+                    session.LastSettledFlagAtUtc = flag.PostedAtUtc;
                 BeginWaiting();
             }
             return;

@@ -405,6 +405,12 @@ public abstract partial class AutoCommon
         return false;
     }
 
+    private static float MapMarkerDistance(Vector3 marker)
+        => GroundDistance.ToMapMarker(Svc.Objects.LocalPlayer?.Position, marker);
+
+    protected static bool AtAetheryteMarker(Vector3 marker)
+        => MapMarkerDistance(marker) <= AtAetheryteMeters + WalkArrivalSlackMeters;
+
     protected async Task<bool> TravelToPlannedAetheryte(uint aetheryteId, string label, bool anywhereInZone,
         Func<bool>? mayDepart = null)
     {
@@ -418,7 +424,7 @@ public abstract partial class AutoCommon
         var zoneName = TerritoryNames.Of(territoryId);
         if (Svc.ClientState.TerritoryType == territoryId)
         {
-            if (WithinReach(aetheryte.Position, AtAetheryteMeters))
+            if (AtAetheryteMarker(aetheryte.Position))
             {
                 Diag($"{label}: already at {aetheryte.Name} in {zoneName}");
                 return true;
@@ -426,7 +432,7 @@ public abstract partial class AutoCommon
 
             if (anywhereInZone)
             {
-                Diag($"{label}: already in {zoneName}, {DistanceTo(aetheryte.Position):F0}m from {aetheryte.Name}; staying in the zone rather than teleporting to the aetheryte, and travelling on from here ({ConditionTag()})");
+                Diag($"{label}: already in {zoneName}, {MapMarkerDistance(aetheryte.Position):F0}m from {aetheryte.Name}; staying in the zone rather than teleporting to the aetheryte, and travelling on from here ({ConditionTag()})");
                 return true;
             }
         }
@@ -468,7 +474,7 @@ public abstract partial class AutoCommon
             return false;
         }
 
-        Diag($"{label}: standing {DistanceTo(aetheryte.Position):F0}m from {aetheryte.Name} in {zoneName} ({ConditionTag()})");
+        Diag($"{label}: standing {MapMarkerDistance(aetheryte.Position):F0}m from {aetheryte.Name} on the map in {zoneName} ({ConditionTag()})");
         return true;
     }
 

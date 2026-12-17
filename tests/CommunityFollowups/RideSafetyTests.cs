@@ -3,6 +3,8 @@ using AutoHuntTrain.Core.Ipc;
 using AutoHuntTrain.Core.Marks;
 using AutoHuntTrain.Core.Marks.Data;
 using AutoHuntTrain.Core.Train;
+using AutoHuntTrain.Core.Travel;
+using System.Numerics;
 using System.Text.Json;
 using Xunit;
 
@@ -15,6 +17,99 @@ public sealed class RideSafetyTests
     private static readonly RideSite Shared = new(6, 134, 42, 1, -246.50f, -679);
     private static RideStop Decide(RideSite site, RankSignal call = RankSignal.None, RankSignal reports = RankSignal.None, bool strict = true)
         => RideSafety.Classify(site, call, reports, strict);
+
+    // The Tempest, a shared A/S spawn. The conductor's flag is offset from the spawn.
+    private static readonly RideSite Tempest = new(6, 818, 42, 0, -299, -564);
+
+    [Fact]
+    public void AetheryteMarkersHaveNoHeightButStillRequireHorizontalProximity()
+    {
+        var marker = new Vector3(570, 0, -200);
+        Assert.Equal(5f, GroundDistance.ToMapMarker(new Vector3(573, 349, -196), marker));
+        Assert.Equal(40f, GroundDistance.ToMapMarker(new Vector3(570, -280, -160), marker));
+        Assert.True(float.IsPositiveInfinity(GroundDistance.ToMapMarker(null, marker)));
+    }
+
+    [Fact]
+    public void FinalCallDuringArrivalConfirmsTheTempestAndStillAllowsFarewell()
+    {
+        var calls = new RideCalls();
+        var stop = calls.Link(Lead, Now, "", Tempest);
+        Assert.Equal(RideStop.AwaitEvidence, stop.Decide(Tempest, RankSignal.None, true, conductor: true));
+        const string message = "This is the last mark of this train!! Thanks for riding!";
+        Assert.False(calls.Speak(Lead, Now.AddMilliseconds(14685), message));
+        Assert.Equal("thanks for", TrainEndPhrases.Find(message));
+        Assert.Equal(RideStop.FollowA, stop.Decide(Tempest, RankSignal.None, true, conductor: true));
+        Assert.Equal(RankSignal.None, stop.Signal);
+        Assert.Equal(RideStop.Reject, stop.Decide(Tempest, RankSignal.Dead, true, conductor: true));
+        var next = calls.Link(Lead, Now.AddSeconds(18), "", Tempest);
+        Assert.Equal(RideStop.AwaitEvidence, next.Decide(Tempest, RankSignal.None, true, conductor: true));
+    }
+
+    [Fact]
+    public void DelayedSonarCanAlsoConfirmAnUnlabelledTempestStop()
+    {
+        var stop = new LinkReview();
+        var reports = new RideReports();
+        Assert.Equal(RideStop.AwaitEvidence, stop.Decide(Tempest, reports.Near(Tempest, Now, true), true, true));
+        var later = Now.AddSeconds(36);
+        reports.Add(Tempest with { X = -289, Z = -559 }, HuntMarkRank.A, false, later);
+        Assert.Equal(RideStop.FollowA, stop.Decide(Tempest, reports.Near(Tempest, later, true), true, true));
+        Assert.Equal(RideStop.CrystalOnly, stop.Decide(Tempest, RankSignal.S, true, true));
+        Assert.Equal(RideStop.CrystalOnly, stop.Decide(Tempest, RankSignal.A, true, true));
+    }
+
+    [Theory]
+    [InlineData("Thanks for riding!")]
+    [InlineData("Is this the last mark?")]
+    [InlineData("Last mark was down")]
+    [InlineData("This is not the last mark")]
+    [InlineData("That was the final mark!")]
+    [InlineData("Gather at the last mark")]
+    [InlineData("Final mark! Already killed")]
+    [InlineData("Last zone!")]
+    public void FarewellsAndChatterDoNotAuthorizeTravel(string message)
+    {
+        var calls = new RideCalls();
+        var stop = calls.Link(Lead, Now, message, Shared);
+        calls.Speak(Lead, Now.AddSeconds(15), message);
+        Assert.Equal(RideStop.AwaitEvidence, stop.Decide(Shared, RankSignal.None, true, true));
+    }
+
+    [Fact]
+    public void FinalCallIsScopedToLatestReviewSenderWorldChannelAndAge()
+    {
+        var calls = new RideCalls();
+        var first = calls.Link(Lead, Now, "", Shared);
+        var stop = calls.Link(Lead, Now.AddSeconds(5), "", Shared);
+        const string message = "Final mark!";
+        calls.Speak(Lead with { Home = 8 }, Now.AddSeconds(15), message);
+        calls.Speak(Lead with { World = 8 }, Now.AddSeconds(15), message);
+        calls.Speak(Lead with { Name = "Another" }, Now.AddSeconds(15), message);
+        calls.Speak(Lead, Now.AddSeconds(15), message, allowFinalMark: false);
+        Assert.False(stop.FinalMark);
+        calls.Speak(Lead, Now.AddSeconds(16), message);
+        Assert.False(first.FinalMark);
+        Assert.Equal(RideStop.AwaitEvidence, stop.Decide(Shared, RankSignal.None, true));
+        Assert.Equal(RideStop.FollowA, stop.Decide(Shared, RankSignal.None, true, true));
+        var late = calls.Link(Lead, Now.AddSeconds(17), "", Shared);
+        calls.Speak(Lead, Now.AddSeconds(18 + RideSafety.EvidenceSeconds), message);
+        Assert.False(late.FinalMark);
+    }
+
+    [Fact]
+    public void InlineAndDelayedFinalDirectionsRespectCorrectionsAndSWarnings()
+    {
+        var calls = new RideCalls();
+        var stop = calls.Link(Lead, Now, "Last mark →", Shared);
+        Assert.Equal(RideStop.FollowA, stop.Decide(Shared, RankSignal.None, true, true));
+        calls.Speak(Lead, Now.AddSeconds(15), "S rank detour");
+        Assert.Equal(RideStop.CrystalOnly, stop.Decide(Shared, RankSignal.A, true, true));
+        var withdrawn = calls.Link(Lead, Now.AddSeconds(20), "", Shared);
+        calls.Speak(Lead, Now.AddSeconds(34), "Ignore that link");
+        calls.Speak(Lead, Now.AddSeconds(36), "This is the final mark!");
+        Assert.Equal(RideStop.Reject, withdrawn.Decide(Shared, RankSignal.A, true, true));
+    }
 
     [Fact]
     public void StaleOrFutureFlagsCannotStartNewTravel()

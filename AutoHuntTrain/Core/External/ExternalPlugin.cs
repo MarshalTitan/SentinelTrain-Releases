@@ -9,6 +9,7 @@ public enum ExternalPlugin
     BossMod,
     Lifestream,
     HuntAlerts,
+    Sonar,
 }
 
 public sealed record ExternalPluginInfo(
@@ -18,11 +19,16 @@ public sealed record ExternalPluginInfo(
     string Purpose,
     bool Required,
     // Alternate InternalNames (community forks with the same IPC surface).
-    string[]? Aliases = null);
+    string[]? Aliases = null,
+    bool ReportsOnly = false)
+{
+    // A missing regional feed must not prevent local riding or the rider's recovery.
+    public bool RequiredToStart => Required && !ReportsOnly;
+}
 
 public static class ExternalPlugins
 {
-    private static readonly ExternalPlugin[] all = [ExternalPlugin.Vnavmesh, ExternalPlugin.BossMod, ExternalPlugin.Lifestream, ExternalPlugin.HuntAlerts];
+    private static readonly ExternalPlugin[] all = [ExternalPlugin.Vnavmesh, ExternalPlugin.BossMod, ExternalPlugin.Lifestream, ExternalPlugin.Sonar, ExternalPlugin.HuntAlerts];
 
     public static readonly IReadOnlyDictionary<ExternalPlugin, ExternalPluginInfo> Catalog
         = new Dictionary<ExternalPlugin, ExternalPluginInfo>
@@ -46,6 +52,13 @@ public static class ExternalPlugins
             RepoUrl: "https://love.puni.sh/ment.json",
             Purpose: "World, data center and instance travel to reach the train.",
             Required: true),
+        [ExternalPlugin.Sonar] = new(
+            InternalName: "SonarPlugin",
+            DisplayName: "Sonar",
+            RepoUrl: string.Empty,
+            Purpose: "Required for regional hunt reports, shared spawn checks via Echo and mid-train catch-up.",
+            Required: true,
+            ReportsOnly: true),
         [ExternalPlugin.HuntAlerts] = new(
             InternalName: "HuntAlerts",
             DisplayName: "HuntAlerts",
@@ -80,7 +93,7 @@ public static class ExternalPlugins
     {
         for (var index = 0; index < all.Length; index++)
         {
-            if (Catalog[all[index]].Required && !IsInstalled(all[index]))
+            if (Catalog[all[index]].RequiredToStart && !IsInstalled(all[index]))
             {
                 return false;
             }
@@ -93,7 +106,7 @@ public static class ExternalPlugins
     {
         for (var index = 0; index < all.Length; index++)
         {
-            if (Catalog[all[index]].Required && !IsReady(all[index]))
+            if (Catalog[all[index]].RequiredToStart && !IsReady(all[index]))
             {
                 return false;
             }
@@ -127,7 +140,7 @@ public static class ExternalPlugins
         for (var index = 0; index < all.Length; index++)
         {
             var info = Catalog[all[index]];
-            if (info.Required && !IsInstalled(all[index]))
+            if (info.RequiredToStart && !IsInstalled(all[index]))
             {
                 missing.Add(info.DisplayName);
             }
