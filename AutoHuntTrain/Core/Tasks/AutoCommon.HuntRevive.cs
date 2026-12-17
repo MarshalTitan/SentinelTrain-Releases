@@ -1,7 +1,14 @@
 using AutoHuntTrain.Core.Ipc;
+using AutoHuntTrain.Core.Train;
 using Dalamud.Game.ClientState.Conditions;
+using Dalamud.Game.ClientState.Objects.Types;
+using ECommons;
 using ECommons.DalamudServices;
+using ECommons.UIHelpers.AddonMasterImplementations;
 using FFXIVClientStructs.FFXIV.Client.Game;
+using FFXIVClientStructs.FFXIV.Client.Game.UI;
+using FFXIVClientStructs.FFXIV.Client.UI.Agent;
+using FFXIVClientStructs.FFXIV.Component.GUI;
 using System.Threading.Tasks;
 
 namespace AutoHuntTrain.Core.Tasks;
@@ -11,135 +18,149 @@ public abstract partial class AutoCommon
     private const int MarkReviveCommand = 200;
     private const int MarkReviveReturn = 8;
     private const int MarkReviveAccept = 5;
-    private const int MarkRaiseWaitMs = 30_000;
-    private const int MarkRaisePollMs = 1_000;
-    private const int MarkReviveTransitionMs = 60_000;
-    // The revive window ignores input for a moment after the knockout, so Return is re-sent until the trip home starts.
-    private const int MarkReturnReissueMs = 1_500;
-    private const int MarkRevivePollMs = 250;
+    private const int MarkRevivePollMs = 200;
     private const int MarkWeaknessSettleMs = 1_000;
 
-    // Solo, it answers the return prompt straight away; in a party it first gives a raise a while to arrive. True once the
-    // character stands again, wherever that is; the hunt travels back from there.
-    private protected async Task<bool> RecoverFromMarkKnockout()
+    private protected virtual bool ReadyForNextMark() => false;
+    private protected virtual bool NoFurtherFlagsExpected() => true;
+    private protected virtual long KnockoutQuietLimit => long.MaxValue;
+    private protected virtual void OnReturnAfterKill() { }
+
+    private protected async Task<bool> RecoverFromMarkKnockout(uint nameId = 0, ulong actor = 0,
+        uint zone = 0, DateTime observed = default, Func<bool>? credited = null)
     {
         BossModIPC.Instance.ClearActive();
         NavmeshIPC.Instance.Stop();
-        if (!IsMarkKnockedOut())
+        MarkPhase = HuntPhase.Waiting;
+        var recovery = new RideRecovery();
+        var world = Svc.PlayerState.CurrentWorld.RowId;
+        var instance = LifestreamIPC.Instance.CurrentInstance();
+        var monitor = Plugin.Instance.ARanks;
+        var nextReturn = 0L;
+        var returnAttempts = 0;
+        var returned = false;
+        var notedDeath = false;
+        RecoveryStep? previous = null;
+        while (!CancelToken.IsCancellationRequested)
         {
-            return true;
-        }
-
-        MarkPhase = HuntPhase.Travelling;
-        var inParty = Svc.Party.Length > 0;
-        if (inParty && await WaitForMarkRaise())
-        {
-            Diag("Hunt: raised where the character fell");
-            await DelayMs(MarkWeaknessSettleMs);
-            return true;
-        }
-
-        if (CancelToken.IsCancellationRequested)
-        {
-            return false;
-        }
-
-        Status = "Knocked out, returning to the home point";
-        Diag($"Hunt: knocked out {(inParty ? "with no raise coming" : "while solo")}; answering the return prompt");
-        SendMarkReviveCommand(MarkReviveReturn);
-        var deadline = Environment.TickCount64 + MarkReviveTransitionMs;
-        var nextReturnAt = Environment.TickCount64 + MarkReturnReissueMs;
-        while (Environment.TickCount64 < deadline)
-        {
-            if (CancelToken.IsCancellationRequested)
-            {
+            if (!Svc.ClientState.IsLoggedIn || (TagSession is { } session && session.OwnerId != Svc.PlayerState.ContentId))
                 return false;
+            if (ReviveZoning() || Svc.Objects.LocalPlayer is null)
+            {
+                Status = "Waiting for revival and zone loading";
+                await DelayMs(MarkRevivePollMs);
+                continue;
             }
-
-            var knockedOut = IsMarkKnockedOut();
-            var zoning = Svc.Condition[ConditionFlag.BetweenAreas] || Svc.Condition[ConditionFlag.BetweenAreas51];
-            if (!knockedOut && !zoning)
+            if (!IsMarkKnockedOut())
             {
                 await DelayMs(MarkWeaknessSettleMs);
-                Diag($"Hunt: back on its feet in territory {Svc.ClientState.TerritoryType}");
+                if (CancelToken.IsCancellationRequested) return false;
+                if (ReviveZoning() || IsMarkKnockedOut() || Svc.Objects.LocalPlayer is not { CurrentHp: > 0 }) continue;
+                if (returned) OnReturnAfterKill();
+                Diag($"Hunt: back on our feet in territory {Svc.ClientState.TerritoryType}.");
                 return true;
             }
 
-            if (knockedOut && !zoning && Environment.TickCount64 >= nextReturnAt)
+            var now = Environment.TickCount64;
+            var samePlace = world != 0 && world == Svc.PlayerState.CurrentWorld.RowId
+                && zone != 0 && Svc.ClientState.TerritoryType == zone && instance == LifestreamIPC.Instance.CurrentInstance();
+            var pin = samePlace && actor != 0 && nameId != 0;
+            var npc = pin ? Svc.Objects.SearchById(actor) as IBattleNpc : null;
+            var exact = npc != null && npc.NameId == nameId && npc.GameObjectId == actor;
+            var dead = exact && (npc!.IsDead || (npc.MaxHp > 0 && npc.CurrentHp == 0));
+            var alive = exact && !dead;
+            if (dead && !notedDeath)
             {
-                SendMarkReviveCommand(MarkReviveReturn);
-                nextReturnAt = Environment.TickCount64 + MarkReturnReissueMs;
+                monitor.RecordLocal(world, zone, instance, nameId, actor);
+                notedDeath = true;
             }
+            var confirmed = pin && !alive && (dead || credited?.Invoke() == true
+                || monitor.Log.SawDeath(world, zone, instance, nameId, actor, observed)
+                || (this is AutoRide ride && ride.MatchingDeathReport(nameId, instance, observed)));
+            var offer = RevivalOffer();
+            var step = recovery.Decide(now, alive, confirmed, offer == Offer.Raise,
+                offer == Offer.Resolving, samePlace && ReadyForNextMark(), samePlace && NoFurtherFlagsExpected(), samePlace ? KnockoutQuietLimit : long.MaxValue);
+            if (step != previous)
+            {
+                Status = step switch
+                {
+                    RecoveryStep.AcceptRaise => "Accepting Raise",
+                    RecoveryStep.Reviving => "Waiting for resurrection",
+                    RecoveryStep.Grace => "Mark down · waiting for Raise and rewards",
+                    RecoveryStep.WaitForLink => "Mark down · waiting for Raise or next flag",
+                    RecoveryStep.Return => "Mark down · returning home",
+                    _ => "Return locked · waiting for Raise or confirmed kill",
+                };
+                Diag($"Hunt: {Status}.");
+                previous = step;
+            }
+            if (step == RecoveryStep.AcceptRaise && AcceptOfferedRaise()) recovery.RaiseSubmitted(now);
+            if (step == RecoveryStep.Return && now >= nextReturn && returnAttempts < 3
+                && !CancelToken.IsCancellationRequested && !ReviveZoning() && IsMarkKnockedOut()
+                && RevivalOffer() == Offer.None)
+            {
+                returned |= SendMarkReviveCommand(MarkReviveReturn);
+                ++returnAttempts;
+                nextReturn = now + 3_000;
+            }
+            if (returnAttempts == 3 && now >= nextReturn && step == RecoveryStep.Return)
+                Status = "Return did not complete · waiting for Raise or manual Return";
 
             await DelayMs(MarkRevivePollMs);
         }
-
-        Warn($"Hunt: the return to the home point did not complete within {MarkReviveTransitionMs / TimeUnits.MillisecondsPerSecond}s");
-        return !IsMarkKnockedOut();
-    }
-
-    // A knockout the revive cannot clear would fail every later mark the same way, so the run stops instead.
-    private protected async Task<bool> EnsureStanding()
-    {
-        if (!IsMarkKnockedOut())
-        {
-            return true;
-        }
-
-        Diag("Run: the character is knocked out; bringing it back before going on");
-        var standing = await RecoverFromMarkKnockout();
-        if (CancelToken.IsCancellationRequested)
-        {
-            return false;
-        }
-
-        if (standing)
-        {
-            return true;
-        }
-
-        Warn("Run: the character is still knocked out after the revive; stopping the run");
-        Svc.Chat.PrintError($"{AhtConstants.LogPrefix} The character could not get back on its feet, so the hunt stops.");
         return false;
     }
 
-    private async Task<bool> WaitForMarkRaise()
+    private static bool ReviveZoning()
+        => Svc.Condition[ConditionFlag.BetweenAreas] || Svc.Condition[ConditionFlag.BetweenAreas51];
+
+    private enum Offer { None, Raise, Resolving }
+
+    private static unsafe Offer RevivalOffer()
     {
-        Status = "Knocked out, waiting for a raise";
-        Diag($"Hunt: knocked out in a party; waiting up to {MarkRaiseWaitMs / TimeUnits.MillisecondsPerSecond}s for a raise");
-        var deadline = Environment.TickCount64 + MarkRaiseWaitMs;
-        while (Environment.TickCount64 < deadline)
+        var agent = AgentRevive.Instance();
+        if (agent != null)
         {
-            if (CancelToken.IsCancellationRequested)
-            {
-                return false;
-            }
-
-            if (!IsMarkKnockedOut())
-            {
-                return true;
-            }
-
-            // Accepting does nothing unless a raise is on offer, so repeating it is harmless.
-            SendMarkReviveCommand(MarkReviveAccept);
-            await DelayMs(MarkRaisePollMs);
+            if (agent->State == ReviveState.Reviving) return Offer.Resolving;
+            if (agent->ResurrectionTimeLeft > 0 && agent->ResurrectingPlayerId is not (0 or 0xE0000000))
+                return Offer.Raise;
         }
-
-        return !IsMarkKnockedOut();
+        return RaiseDialog() != null ? Offer.Raise : Offer.None;
     }
 
-    private void SendMarkReviveCommand(int operation)
+    private static unsafe AtkUnitBase* RaiseDialog()
+    {
+        if (!GenericHelpers.TryGetAddonByName<AtkUnitBase>(ReturnPromptAddonName, out var addon)
+            || !GenericHelpers.IsAddonReady(addon) || !addon->IsVisible) return null;
+        var prompt = new AddonMaster.SelectYesno(addon);
+        return prompt.Addon->PromptText != null && RideRecovery.RaisePrompt(prompt.Text) ? addon : null;
+    }
+
+    private unsafe bool AcceptOfferedRaise()
+    {
+        if (CancelToken.IsCancellationRequested || ReviveZoning() || !IsMarkKnockedOut()) return false;
+        var dialog = RaiseDialog();
+        if (dialog == null) return RevivalOffer() == Offer.Raise && SendMarkReviveCommand(MarkReviveAccept);
+        var prompt = new AddonMaster.SelectYesno(dialog) { RespectDisabledButtons = true };
+        if (prompt.Addon->YesButton == null || !prompt.Addon->YesButton->IsEnabled) return false;
+        prompt.Yes();
+        return true;
+    }
+
+    private protected Task<bool> EnsureStanding()
+        => IsMarkKnockedOut() ? RecoverFromMarkKnockout() : Task.FromResult(true);
+
+    private bool SendMarkReviveCommand(int operation)
     {
         try
         {
-            if (!GameMain.ExecuteCommand(MarkReviveCommand, operation))
-            {
-                Diag($"Hunt: the revive command ({operation}) was not accepted");
-            }
+            if (GameMain.ExecuteCommand(MarkReviveCommand, operation)) return true;
+            Diag($"Hunt: the revive command ({operation}) was not accepted");
         }
         catch (Exception exception)
         {
             Warn($"Hunt: the revive command ({operation}) failed: {exception.Message}");
         }
+        return false;
     }
 }

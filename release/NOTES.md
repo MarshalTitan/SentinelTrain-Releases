@@ -1,7 +1,5 @@
-Sentinel Train now loads while you are already logged in. Character checks, saved travel and the optional Train window wait for a game frame with a valid player and world.
+Sentinel Train 0.1.0.11 follows reviewed “Next Mark” calls from an identified conductor within 32 yalms of a known A-rank spawn. S-rank warnings, withdrawn flags, map checks and the 95% combat threshold still apply. Changing the conductor while paused now takes effect on resume.
 
-Train rechecks the destination before a teleport or instance switch. A conductor link or a newer matching Sonar report can cancel an obsolete move. A new ride waits for travel helpers to be idle.
+A knockout stops combat and movement. Train accepts Raise whether solo or in a party and waits for evidence that the current mark died before allowing Return. It keeps the next valid flag through revival and loading. With no flag it stays in Shout range until a Raise, the next stop or the end of the train.
 
-Finish any active data center transfer before updating. Older pending journeys without a character ID are discarded. Your settings and ride history are preserved.
-
-Use `/strain` to open Train and `/strain deps` to check helpers. For catch-up, enable A-rank death reports in Sonar Echo and **Catch up with Sonar** in Train. Manual **Ride** works with auto-join off.
+Open **A-rank death reports** in `/strain` to see local deaths observed during a ride and regional Sonar reports. For regional deaths open `/sonarconfig` → **Hunts → Chat Reports Configuration**, enable **Show reports in game chat** and **Show death reports**, and select **Echo**. Region controls coverage separately.

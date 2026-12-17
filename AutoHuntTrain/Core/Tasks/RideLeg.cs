@@ -21,7 +21,7 @@ internal enum RideLegOutcome : byte
 
 // One leg of a ride, run as its own task so the ride can cancel it the moment a newer flag arrives, with every
 // teleport and move inside it unwinding through the leg's own cancellation.
-internal sealed partial class RideLeg(FlagPost flag, string label, bool alreadyBroughtIn) : AutoCommon
+internal sealed partial class RideLeg(FlagPost flag, string label, bool alreadyBroughtIn, bool afterReturn = false) : AutoCommon
 {
     // A flag marks where the conductor stood, and the mark is pulled near it; getting closer only costs time.
     public const float ArriveWithinMeters = 15f;
@@ -190,7 +190,7 @@ internal sealed partial class RideLeg(FlagPost flag, string label, bool alreadyB
 
     private async Task<bool> EnterZone(uint territoryId, Vector3 flat, string zoneName)
     {
-        if (Plugin.Instance.Configuration.FlagTeleportMode == FlagTeleportMode.WaitForTeleport)
+        if (!afterReturn && Plugin.Instance.Configuration.FlagTeleportMode == FlagTeleportMode.WaitForTeleport)
         {
             AwaitsTeleport = true;
             var waited = await WaitToBeBroughtIn(territoryId, zoneName);

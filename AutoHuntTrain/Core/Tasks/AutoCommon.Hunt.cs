@@ -160,18 +160,20 @@ public abstract partial class AutoCommon
             }
 
             var outcome = IsMarkKnockedOut() ? MarkOutcome.Died : await FindAndFightMark(hunt);
-            if (outcome != MarkOutcome.Died)
-            {
-                return outcome;
-            }
+            if (outcome != MarkOutcome.Died && !IsMarkKnockedOut()) return outcome;
 
             hunt.Knockouts++;
             if (hunt.FightsSightedOnly)
             {
-                // By the time the character stands again the train has moved on, so the mark is not returned to.
-                Diag($"Hunt: knocked out fighting {hunt.Name} at the flag; recovering and leaving it");
-                await RecoverFromMarkKnockout();
-                return MarkOutcome.Died;
+                // Keep the original actor and kill ledger alive through the knockout.
+                // A raise can resume only this exact fight, with the original tag history.
+                if (!await RecoverFromMarkKnockout(hunt.NameId, hunt.SightedId, hunt.TerritoryId,
+                        hunt.ObservedUtc, () => hunt.CreditedKills > 0)) return MarkOutcome.Cancelled;
+                if (hunt.CreditedKills > 0) return MarkOutcome.Killed;
+                if (!SightMark(hunt, out var same) || Svc.ClientState.TerritoryType != hunt.TerritoryId
+                    || !TrainTargetAllowed(same, hunt.NameId, hunt.TerritoryId)) return MarkOutcome.Died;
+                Diag($"Hunt: raised while {hunt.Name} is still alive. Resuming the same actor.");
+                continue;
             }
 
             if (hunt.Knockouts >= MaxMarkKnockouts)
@@ -605,7 +607,8 @@ public abstract partial class AutoCommon
         return found;
     }
 
-    private protected static bool IsMarkKnockedOut() => Svc.Condition[ConditionFlag.Unconscious];
+    private protected static bool IsMarkKnockedOut()
+        => Svc.Condition[ConditionFlag.Unconscious] || Svc.Objects.LocalPlayer is { IsDead: true };
 
     private readonly record struct MarkProgress(int Killed, int Needed)
     {
@@ -658,7 +661,9 @@ public abstract partial class AutoCommon
 
         public bool IsHuntMark => MarkRank.HasValue;
 
-        // A mark sighted at a flag is fought where it stands; a knockout or a mark gone from view ends it with no search.
+        public DateTime ObservedUtc { get; } = DateTime.UtcNow;
+
+        // Never replace a sighted mark with another actor after resurrection.
         public ulong SightedId { get; private init; }
 
         public bool FightsSightedOnly { get; }

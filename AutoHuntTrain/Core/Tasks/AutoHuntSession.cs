@@ -29,6 +29,7 @@ public sealed class AutoHuntSession
     internal ConductorIdentity Conductor = ConductorIdentity.None;
 
     internal ConductorSource ConductorSource;
+    internal long ManualSelectionVersion = AutoHuntTrain.Core.Train.Conductor.SelectionVersion;
 
     // Set on a ride rebuilt at login, so its first journey waits on the transfer in flight instead of asking again.
     internal bool ResumeJourney;

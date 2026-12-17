@@ -1,5 +1,6 @@
 using AutoHuntTrain.Core.Marks;
 using Dalamud.Game.Chat;
+using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.Types;
 using Dalamud.Plugin.Services;
 using ECommons.DalamudServices;
@@ -214,10 +215,12 @@ internal sealed unsafe class KillLedger : IDisposable
 
     private void Scan(long now)
     {
-        if (interestCount == 0 && !AnyInUse(watchSlots))
-        {
-            return;
-        }
+        var trackingCredit = interestCount != 0 || AnyInUse(watchSlots);
+        var monitor = Plugin.Instance.ARanks;
+        var riding = Plugin.Instance.Controller.RidesFlags && Svc.ClientState.IsLoggedIn
+            && !Svc.Condition[ConditionFlag.BetweenAreas] && !Svc.Condition[ConditionFlag.BetweenAreas51];
+        if (!riding) monitor.ClearLocalWatch();
+        if (!trackingCredit && !riding) return;
 
         var objects = Svc.Objects;
         if (objects.LocalPlayer is not { } player)
@@ -227,7 +230,9 @@ internal sealed unsafe class KillLedger : IDisposable
 
         localPlayerId = player.GameObjectId;
         localPlayerEntityId = player.EntityId;
-        ReadEnemyList();
+        if (trackingCredit) ReadEnemyList();
+        var world = player.CurrentWorld.RowId;
+        var zone = Svc.ClientState.TerritoryType;
         for (var objectIndex = 0; objectIndex < objects.Length; objectIndex++)
         {
             if (objects[objectIndex] is not IBattleNpc npc)
@@ -235,6 +240,8 @@ internal sealed unsafe class KillLedger : IDisposable
                 continue;
             }
 
+            if (riding) monitor.ObserveLocal(npc, world, zone, now);
+            if (!trackingCredit) continue;
             var gameObjectId = npc.GameObjectId;
             var nameId = npc.NameId;
             if (TryObserve(watchSlots, npc, gameObjectId, nameId, now))

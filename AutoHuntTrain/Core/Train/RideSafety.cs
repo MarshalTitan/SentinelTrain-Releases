@@ -20,6 +20,9 @@ internal readonly record struct RideSite(uint World, uint Zone, uint Map, int In
 internal static class RideSafety
 {
     internal const float Radius = 8f;
+    // Conductor pins can be offset from the spawn, just like a roaming mark. Never
+    // enlarge the default trust radius for arbitrary links or duplicate detection.
+    internal const float StopRadius = 32f;
     internal const int ReviewSeconds = 3;
     // Preserve an explicitly longer late-join window. A short or disabled replay window
     // must not drop a freshly posted live flag during review or a fight.
@@ -30,17 +33,22 @@ internal static class RideSafety
         => home != 0 && home == senderHome && !string.IsNullOrWhiteSpace(name)
             && string.Equals(name, sender, StringComparison.OrdinalIgnoreCase);
 
-    internal static RideStop Classify(RideSite site, RankSignal call, RankSignal reports, bool strict)
+    internal static RideStop Classify(RideSite site, RankSignal call, RankSignal reports, bool strict,
+        bool conductor = false, bool nextMark = false)
     {
         if (!site.Valid || ((call | reports) & RankSignal.Dead) != 0) return RideStop.Reject;
-        var a = site.Distance(HuntMarkRank.A, out _) is <= Radius;
-        var s = site.Distance(HuntMarkRank.S, out _) is <= Radius;
+        var tolerance = conductor || nextMark ? StopRadius : Radius;
+        var a = site.Distance(HuntMarkRank.A, out _) <= tolerance;
+        var s = site.Distance(HuntMarkRank.S, out _) <= tolerance;
         if (!a && !s) return RideStop.Reject;
         var signal = call | reports;
         // An S warning always vetoes movement, even if the post also claims an A.
         if ((signal & RankSignal.S) != 0) return s ? RideStop.CrystalOnly : RideStop.Reject;
         if ((signal & RankSignal.A) != 0) return a ? RideStop.FollowA : RideStop.Reject;
         if (!a) return RideStop.CrystalOnly;
+        // "Next Mark" is a train direction only after the speaker is independently
+        // identified. Plain links at a shared point still need A evidence in strict mode.
+        if (conductor && nextMark) return RideStop.FollowA;
         return s && strict ? RideStop.AwaitEvidence : RideStop.FollowA;
     }
 
@@ -61,28 +69,52 @@ internal static class RideSafety
 // never establish a conductor, schedule a trip, supply an attack target or award credit.
 internal sealed class RideReports
 {
-    private readonly List<(RideSite Site, RankSignal Signal, DateTime Received)> entries = [];
+    private readonly List<(RideSite Site, RankSignal Signal, DateTime Received, uint NameId, HuntMarkRank Rank)> entries = [];
     private static readonly TimeSpan Lifetime = TimeSpan.FromSeconds(90);
 
-    internal void Add(RideSite site, HuntMarkRank rank, bool dead, DateTime now)
+    internal bool ConfirmedDeath(RideSite stop, uint nameId, DateTime since, DateTime now)
+    {
+        if (!stop.Valid || nameId == 0) return false;
+        foreach (var report in entries)
+        {
+            if (report.Signal != RankSignal.Dead || report.Rank != HuntMarkRank.A || report.NameId != nameId
+                || report.Received < since || report.Received > now || now - report.Received > Lifetime) continue;
+            var site = report.Site;
+            if (site.World == stop.World && site.Zone == stop.Zone && site.Map == stop.Map && site.Instance == stop.Instance)
+                return true;
+        }
+        return false;
+    }
+
+    internal void Add(RideSite site, HuntMarkRank rank, bool dead, DateTime now, uint nameId = 0)
     {
         if (!site.Valid || rank is not (HuntMarkRank.A or HuntMarkRank.S)) return;
         if (entries.Count >= 256) entries.RemoveAt(0);
-        entries.Add((site, dead ? RankSignal.Dead : rank == HuntMarkRank.A ? RankSignal.A : RankSignal.S, now));
+        entries.Add((site, dead ? RankSignal.Dead : rank == HuntMarkRank.A ? RankSignal.A : RankSignal.S, now, nameId, rank));
     }
 
-    internal RankSignal Near(RideSite flag, DateTime now)
+    internal RankSignal Near(RideSite flag, DateTime now, bool trainStop = false)
     {
         var result = RankSignal.None;
-        foreach (var (site, signal, received) in entries)
+        foreach (var (site, signal, received, _, _) in entries)
         {
             if (site.World != flag.World || site.Zone != flag.Zone || site.Map != flag.Map
                 || site.Instance != flag.Instance || received > now || now - received > Lifetime) continue;
             var dx = site.X - flag.X;
             var dz = site.Z - flag.Z;
-            if (dx * dx + dz * dz <= RideSafety.Radius * RideSafety.Radius) result |= signal;
+            var distance = dx * dx + dz * dz;
+            if (distance <= RideSafety.Radius * RideSafety.Radius
+                || (trainStop && distance <= RideSafety.StopRadius * RideSafety.StopRadius
+                    && SameSpawn(flag, site, signal))) result |= signal;
         }
         return result;
+    }
+
+    private static bool SameSpawn(RideSite flag, RideSite report, RankSignal signal)
+    {
+        var rank = signal == RankSignal.S ? HuntMarkRank.S : HuntMarkRank.A;
+        return flag.Distance(rank, out var first) is <= RideSafety.StopRadius
+            && report.Distance(rank, out var second) is <= RideSafety.StopRadius && first == second;
     }
 }
 
@@ -102,13 +134,13 @@ internal sealed class LinkReview
         => instance is < 0 or > 9 || (instance == 0 ? deadInstances != 0
             : (deadInstances & (1 | (1 << instance))) != 0);
 
-    internal RideStop Decide(RideSite site, RankSignal reports, bool strict)
+    internal RideStop Decide(RideSite site, RankSignal reports, bool strict, bool conductor = false, bool nextMark = false)
     {
         if (Withdrawn) return RideStop.Reject;
         if (!site.Valid) return RideStop.Reject;
         if ((reports & RankSignal.Dead) != 0) deadInstances |= 1 << site.Instance;
         if (KnownDead(site.Instance)) return RideStop.Reject;
-        var result = RideSafety.Classify(site, Signal, reports, strict);
+        var result = RideSafety.Classify(site, Signal, reports, strict, conductor, nextMark);
         if (result == RideStop.CrystalOnly) CrystalOnly = true;
         // Keep an S detour pinned through report expiry and changes of instance.
         return CrystalOnly && result != RideStop.Reject ? RideStop.CrystalOnly : result;

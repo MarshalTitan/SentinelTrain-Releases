@@ -35,6 +35,9 @@ internal static class Conductor
     }
 
     public static bool IsSet => Current.IsSet;
+    // Unlike a saved name, a new selection (even re-selecting the same name) is an
+    // explicit override for the current ride, including while its task is paused.
+    internal static long SelectionVersion { get; private set; }
 
     public static string Describe(in ConductorIdentity identity)
         => Worlds.TryFindById(identity.WorldId, out var world) ? $"{identity.Name}{WorldSeparator}{world.Name}" : identity.Name;
@@ -82,6 +85,7 @@ internal static class Conductor
     public static void Set(in ConductorIdentity identity)
     {
         var configuration = Plugin.Instance.Configuration;
+        SelectionVersion++;
         configuration.ConductorName = identity.Name;
         configuration.ConductorWorldId = identity.WorldId;
         configuration.SaveDebounced();
@@ -96,6 +100,7 @@ internal static class Conductor
             return;
         }
 
+        SelectionVersion++;
         configuration.ConductorName = string.Empty;
         configuration.ConductorWorldId = 0;
         configuration.SaveDebounced();

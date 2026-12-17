@@ -174,22 +174,24 @@ internal sealed class FlagListener : IDisposable
             return;
         }
 
-        if (FirstMapLink(message.Message, out var multiple) is not { } link)
+        // Use the game's typed payloads when a chat formatter replaces the display text.
+        var original = OriginalBody(message);
+        if (FirstMapLink(original, out var multiple) is not { } link)
         {
             if (hearingSpoken)
             {
-                RelaySpoken(message, chatType);
+                RelaySpoken(OriginalSender(message), original, chatType);
             }
 
             return;
         }
 
-        if (!listening || !TryReadSender(message.Sender, out var name, out var worldId))
+        if (!listening || !TryReadSender(OriginalSender(message), out var name, out var worldId))
         {
             return;
         }
 
-        var text = message.Message.TextValue;
+        var text = original.TextValue;
         var territoryId = link.TerritoryType.RowId;
         var now = DateTime.UtcNow;
         var world = Svc.PlayerState.CurrentWorld.RowId;
@@ -307,14 +309,20 @@ internal sealed class FlagListener : IDisposable
         return hint.Linked > 0 && hint.Linked != instance ? $"from the text, over the link's instance {hint.Linked}" : "from the text";
     }
 
-    private void RelaySpoken(IHandleableChatMessage message, XivChatType chatType)
+    internal static SeString OriginalSender(IHandleableChatMessage message)
+        => message.SenderModified ? SeString.Parse(message.OriginalSender.Data.Span) : message.Sender;
+
+    internal static SeString OriginalBody(IHandleableChatMessage message)
+        => message.MessageModified ? SeString.Parse(message.OriginalMessage.Data.Span) : message.Message;
+
+    private void RelaySpoken(SeString sender, SeString message, XivChatType chatType)
     {
-        if (!TryReadSender(message.Sender, out var name, out var worldId))
+        if (!TryReadSender(sender, out var name, out var worldId))
         {
             return;
         }
 
-        var text = message.Message.TextValue;
+        var text = message.TextValue;
         var speaker = new RideSpeaker(name, worldId, Svc.PlayerState.CurrentWorld.RowId);
         var namedA = 0u;
         var hint = Spoken is null ? RankSignal.None : NamedRank(text, out namedA);
@@ -359,7 +367,9 @@ internal sealed class FlagListener : IDisposable
         {
             if (payloads[index] is MapLinkPayload link)
             {
-                if (first is not null) multiple = true;
+                if (first is not null && (first.TerritoryType.RowId != link.TerritoryType.RowId
+                    || first.Map.RowId != link.Map.RowId || first.RawX != link.RawX || first.RawY != link.RawY))
+                    multiple = true;
                 first ??= link;
             }
         }

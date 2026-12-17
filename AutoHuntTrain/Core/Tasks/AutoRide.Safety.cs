@@ -25,6 +25,49 @@ internal sealed partial class AutoRide
         return Inspect(followedFlag, out _, nameId) == RideStop.FollowA;
     }
 
+    private protected override bool ReadyForNextMark()
+    {
+        if (conductorEnded || listener.HasPendingReview(conductor)) return false;
+        if (!hasPending && !hasHeldFlag) return false;
+        var next = hasPending ? pending : heldFlag;
+        if (followingFlag && (next.PostedAtUtc <= followedFlag.PostedAtUtc || next.Repeats(followedFlag)
+            || ReferenceEquals(next.Review, followedFlag.Review))) return false;
+        return StillOurs(next) && Inspect(next) is RideStop.FollowA or RideStop.AwaitEvidence;
+    }
+
+    private protected override bool NoFurtherFlagsExpected()
+        => !hasPending && !hasHeldFlag && !listener.HasPendingReview(conductor)
+            && (conductorEnded || ThanksEndReached() || AllExpectedMarksCredited(out _));
+
+    private protected override long KnockoutQuietLimit => QuietEndMs();
+
+    private protected override void OnReturnAfterKill() => teleportAfterReturn = true;
+
+    internal bool MatchingDeathReport(uint name, int instance, DateTime seen)
+    {
+        var flag = followingFlag ? followedFlag : arrivedFlag;
+        return flag.ObservedWorldId == Svc.PlayerState.CurrentWorld.RowId
+            && flag.TerritoryId == Svc.ClientState.TerritoryType
+            && RideSafety.InstanceMatches(flag.Instance, instance)
+            && Plugin.Instance.ARanks.Reports.ConfirmedDeath(flag.Site with { Instance = instance }, name, seen, DateTime.UtcNow);
+    }
+
+    private async Task<bool> RecoverAtFlag(FlagPost flag)
+    {
+        var here = flag.ObservedWorldId == Svc.PlayerState.CurrentWorld.RowId
+            && flag.TerritoryId == Svc.ClientState.TerritoryType
+            && RideSafety.InstanceMatches(flag.Instance, LifestreamIPC.Instance.CurrentInstance());
+        if (here && lastLocalMark.NameId == 0
+            && TrySightZoneMark(flag.TerritoryId, new Vector3(flag.WorldX, 0, flag.WorldZ), out var sighted)
+            && sighted.Rank == HuntMarkRank.A && (flag.Review?.NamedA is not > 0 || flag.Review.NamedA == sighted.NameId))
+        {
+            lastLocalMark = sighted;
+            lastLocalSeen = DateTime.UtcNow;
+        }
+        var mark = here ? lastLocalMark : default;
+        return await RecoverFromMarkKnockout(mark.NameId, mark.Sighting.GameObjectId, flag.TerritoryId, lastLocalSeen);
+    }
+
     private long nextLegCheck;
     private bool legVetoed;
     private bool atDetour;
@@ -62,7 +105,9 @@ internal sealed partial class AutoRide
         var here = Svc.ClientState.TerritoryType == site.Zone;
         var instance = here ? LifestreamIPC.Instance.CurrentInstance() : 0;
         if (site.Instance == 0 && instance > 0) site = site with { Instance = instance };
-        var reports = Plugin.Instance.ARanks.Reports.Near(site, DateTime.UtcNow);
+        var trusted = conductor.IsSet && conductor.Matches(flag);
+        var nextMark = ConductorEvidence.CallsNextMark(flag.Message);
+        var reports = Plugin.Instance.ARanks.Reports.Near(site, DateTime.UtcNow, trusted || nextMark);
         if (pinnedA != 0)
         {
             if (review.NamedA != 0 && review.NamedA != pinnedA) return RideStop.Reject;
@@ -75,7 +120,7 @@ internal sealed partial class AutoRide
             else if (review.NamedA != 0 && review.NamedA != local.NameId) return RideStop.Reject;
             else reports |= RankSignal.A;
         }
-        return review.Decide(site, reports, Plugin.Instance.Configuration.ConfirmSharedSpawns);
+        return review.Decide(site, reports, Plugin.Instance.Configuration.ConfirmSharedSpawns, trusted, nextMark);
     }
 
     private bool StillOurs(in FlagPost flag)
@@ -83,6 +128,7 @@ internal sealed partial class AutoRide
 
     private bool StopLeg()
     {
+        if (IsMarkKnockedOut()) return true;
         if (!hasLegFlag) return false;
         if (legVetoed || legFlag.Review is not { Withdrawn: false }) return true;
         var now = Environment.TickCount64;

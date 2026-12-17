@@ -5,6 +5,20 @@ Sentinel Train is an independent Dalamud API 15 hunt-train plugin maintained by 
 Based on Auto Hunt Train by XeldarAlz  
 https://gitlab.com/grindless/ffxiv-autohunttrain
 
+## Conductor links and knockout recovery · 0.1.0.11
+
+Sentinel Train 0.1.0.11 follows reviewed “Next Mark” calls from an identified conductor within 32 yalms of a known A-rank spawn. S-rank warnings, withdrawn flags, map checks and the 95% combat threshold still apply. Changing the conductor while paused now takes effect on resume.
+
+A knockout stops combat and movement. Train accepts Raise whether solo or in a party and waits for evidence that the current mark died before allowing Return. It keeps the next valid flag through revival and loading. With no flag it stays in Shout range until a Raise, the next stop or the end of the train.
+
+Open **A-rank death reports** in `/strain` to see local deaths observed during a ride and regional Sonar reports. For regional deaths open `/sonarconfig` → **Hunts → Chat Reports Configuration**, enable **Show reports in game chat** and **Show death reports**, and select **Echo**. Region controls coverage separately.
+
+A known conductor’s explicit **Next Mark** direction counts as an A call at a shared spawn. A plain link still uses **Confirm A ranks at shared spawns**. An unrecognized sender needs independent evidence. An explicit next-mark call with a matching live A or recent Sonar Echo A sighting can now qualify. Ordinary unverified links retain the eight-yalm limit. A nearby S or death warning takes priority.
+
+A Raise during combat resumes only the original eligible actor. A disappearing actor, a timeout or a link alone cannot establish death. After a confirmed kill, Train reserves two seconds for rewards and gives a pending Raise priority. Once a reviewed next flag is ready it can Return and teleport itself after loading. At a confirmed end it gives Raise five seconds. Without a link or end signal, the ride's quiet limit bounds the wait after death. **Stop** cancels recovery. An unconfirmed death may need manual recovery.
+
+Local reports require a witnessed death and stay separate from credit. Only Sonar Echo reports can supply the optional catch-up map. Entries use the first receipt time in UTC. A second source for the same world, zone, instance and mark updates the source label.
+
 ## Updating while logged in · 0.1.0.10
 
 Sentinel Train now loads while you are already logged in. Character checks, saved travel and the optional Train window wait for a game frame with a valid player and world.

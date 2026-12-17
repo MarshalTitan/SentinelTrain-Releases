@@ -15,6 +15,7 @@ internal sealed class ConductorEvidence
 
     private static readonly Regex Chatter = Pattern(@"\b(lfg|lfp|inv(?:ite)?\s+(?:me|pls|please)|where(?:'s| is| are)|anyone know|is this|are we|can (?:we|i)|looking for (?:a )?(?:party|group))\b|[?？]");
     private static readonly Regex Staging = Pattern(@"\b(regroup|meet (?:up|at|here)|gather (?:at|here|up)|start(?:s|ing)? (?:at|in)|start(?:ing)? (?:point|location)|aetheryte|wait (?:at|here))\b");
+    private static readonly Regex NextMark = Pattern(@"\bnext\s+mark\b");
     private static readonly Regex Directives = Pattern(@"\b(next (?:mark|stop|zone|instance|up)|(?:hold|wait) (?:pull|pulls|for pull)|(?:do not|don[’']t) (?:early )?pull|pull(?:ing)? (?:at|in|now)|switch (?:to )?instance|move (?:to|out)|train (?:starts|leaves|departs)|gather (?:at|here|up)|regroup (?:at|here)|meet (?:at|here)|starting in)\b");
 
     private sealed class Candidate
@@ -31,6 +32,8 @@ internal sealed class ConductorEvidence
             && (Review.Signal & (RankSignal.S | RankSignal.Dead)) == 0);
     }
     private static Regex Pattern(string pattern) => new(pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    internal static bool CallsNextMark(string text)
+        => NextMark.IsMatch(text) && !IsChatter(text) && !IsStaging(text);
     internal static bool IsInstruction(string text) => !Chatter.IsMatch(text) && Directives.IsMatch(text);
     internal static bool IsStaging(string text) => Staging.IsMatch(text);
     internal static bool IsChatter(string text) => Chatter.IsMatch(text);
@@ -58,11 +61,15 @@ internal sealed class ConductorEvidence
         if (at > c.Seen) c.Seen = at;
     }
 
-    internal string? Observe(string name, uint home, Stop stop, float? distance, bool namesMark, string text)
+    internal string? Observe(string name, uint home, Stop stop, float? distance, bool namesMark, string text, bool confirmedA = false)
     {
-        // An instruction embedded in the flag itself is still only one post.
+        // A train call in a link is still only one post. A matching live actor or
+        // Sonar report can independently verify an explicit next-mark direction.
+        var nextMark = CallsNextMark(text);
         if (!stop.Usable || home == 0 || string.IsNullOrWhiteSpace(name) || IsChatter(text) || IsStaging(text)
-            || distance is not (>= 0 and <= SpawnTolerance) || stop.Spawn < 0) return null;
+            || distance is not >= 0 || distance > (nextMark ? RideSafety.StopRadius : SpawnTolerance)
+            || stop.Spawn < 0) return null;
+        if (nextMark && confirmedA) return "next-mark instruction with independent A-rank confirmation";
 
         var c = Get(name, home, stop.At);
         if (c.Last is { Usable: false }) c.Last = null;

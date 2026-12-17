@@ -20,6 +20,7 @@
     <Compile Include="../../AutoHuntTrain/Core/Tasks/AutoHuntController.AutoRide.cs" Link="AutoHuntController.AutoRide.cs" />
     <Compile Include="../../AutoHuntTrain/Core/Tasks/AutoRide.CatchUp.cs" Link="AutoRide.CatchUp.cs" />
     <Compile Include="../../AutoHuntTrain/Core/Train/TrainSearch.cs" Link="TrainSearch.cs" />
+    <Compile Include="../../AutoHuntTrain/Core/Train/RideRecovery.cs" Link="RideRecovery.cs" />
     <Compile Include="../../AutoHuntTrain/Core/Train/RideSafety.cs" Link="RideSafety.cs" />
     <Compile Include="../../AutoHuntTrain/Core/Marks/HuntMarkRank.cs" Link="HuntMarkRank.cs" />
     <Compile Include="../../AutoHuntTrain/Core/Ipc/HuntCombatPreset.cs" Link="HuntCombatPreset.cs" />

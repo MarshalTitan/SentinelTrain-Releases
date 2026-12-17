@@ -77,19 +77,22 @@ internal sealed class TrainPage
     private void DrawReports(Plugin plugin)
     {
         spawns.Draw();
-        if (!ImGui.CollapsingHeader("Sonar A-rank death reports")) return;
+        if (!ImGui.CollapsingHeader("A-rank death reports · Local and Sonar")) return;
         var recent = plugin.ARanks.Log.Recent(DateTimeOffset.UtcNow);
-        ImGui.TextWrapped("Receive times are UTC. Sonar chat does not supply the kill time or identify a train.");
+        ImGui.TextWrapped(plugin.ARanks.ChatStatus);
+        if (!plugin.ARanks.ReceivedDeath)
+            ImGui.TextWrapped("/sonarconfig → Hunts → Chat Reports Configuration. Enable Show reports in game chat and Show death reports. Select Echo.");
+        ImGui.TextWrapped("Times are UTC. Local means Train saw the mark die during a ride. A report does not prove credit.");
         if (recent.Count == 0)
         {
-            ImGui.TextWrapped("No matching Sonar death reports received in the last 45 minutes.");
+            ImGui.TextWrapped("No A-rank deaths observed or received in the last 45 minutes.");
             return;
         }
 
         foreach (var report in recent)
         {
             var instance = report.Instance is { } number ? $"instance {number}" : "instance unknown";
-            ImGui.TextUnformatted($"{report.Received:HH:mm:ss}  {report.World}  ·  {TerritoryNames.Of(report.TerritoryId)}  ·  {instance}  ·  {report.Mark}");
+            ImGui.TextUnformatted($"{report.Received:HH:mm:ss}  {report.World}  ·  {TerritoryNames.Of(report.TerritoryId)}  ·  {instance}  ·  {report.Mark}  ·  {report.Source}");
         }
     }
 

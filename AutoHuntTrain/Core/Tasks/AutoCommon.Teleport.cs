@@ -133,6 +133,7 @@ public abstract partial class AutoCommon
     // takes a different path that still fires and lands in a city the next attempt can teleport out of.
     internal async Task<bool> TryReturnHome(string scope)
     {
+        if (IsMarkKnockedOut()) return false;
         var startTerritory = Svc.ClientState.TerritoryType;
         Diag($"{scope}: teleport not starting ({ConditionTag()}); casting Return to the home aetheryte to clear a stuck teleport");
         Status = "Returning home to clear a stuck teleport";
@@ -148,6 +149,8 @@ public abstract partial class AutoCommon
                 return true;
             }
 
+            // A KO prompt can look identical to a normal Return prompt.
+            if (IsMarkKnockedOut()) return false;
             if (TryConfirmReturnPrompt())
             {
                 confirmations++;
