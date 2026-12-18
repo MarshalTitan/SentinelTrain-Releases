@@ -14,15 +14,15 @@
       "Sentinel"
     ],
     "IconUrl": "https://raw.githubusercontent.com/MarshalTitan/SentinelTrain-Releases/main/assets/icon.png",
-    "AssemblyVersion": "0.1.0.14",
-    "TestingAssemblyVersion": "0.1.0.14",
+    "AssemblyVersion": "0.1.0.15",
+    "TestingAssemblyVersion": "0.1.0.15",
     "DalamudApiLevel": 15,
     "TestingDalamudApiLevel": 15,
     "IsHide": false,
     "IsTestingExclusive": false,
-    "DownloadLinkInstall": "https://github.com/MarshalTitan/SentinelTrain-Releases/releases/download/v0.1.0.14/SentinelTrain.zip",
-    "DownloadLinkUpdate": "https://github.com/MarshalTitan/SentinelTrain-Releases/releases/download/v0.1.0.14/SentinelTrain.zip",
-    "DownloadLinkTesting": "https://github.com/MarshalTitan/SentinelTrain-Releases/releases/download/v0.1.0.14/SentinelTrain.zip",
-    "LastUpdate": 1797537381
+    "DownloadLinkInstall": "https://github.com/MarshalTitan/SentinelTrain-Releases/releases/download/v0.1.0.15/SentinelTrain.zip",
+    "DownloadLinkUpdate": "https://github.com/MarshalTitan/SentinelTrain-Releases/releases/download/v0.1.0.15/SentinelTrain.zip",
+    "DownloadLinkTesting": "https://github.com/MarshalTitan/SentinelTrain-Releases/releases/download/v0.1.0.15/SentinelTrain.zip",
+    "LastUpdate": 1797609634
   }
 ]
