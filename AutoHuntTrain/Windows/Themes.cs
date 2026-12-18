@@ -10,6 +10,7 @@ internal readonly record struct ThemeChoice(string Id, string Name, Func<Look> D
 // Sentinel Modern uses the shared palette. Existing Glasswork themes remain selectable.
 internal static class Themes
 {
+    public const string ObsidianId = "sentinel-obsidian";
     public const string DefaultId = "sentinel-modern";
     public const string GlassworkUrl = "https://gitlab.com/grindless/ffxiv-glasswork";
 
@@ -20,7 +21,7 @@ internal static class Themes
 
     private static readonly ThemeChoice[] choices =
     [
-        new(DefaultId, "Sentinel Modern", () => SentinelModern(false), () => SentinelModern(true)),
+        new(DefaultId, "Modern 2", () => SentinelModern(false), () => SentinelModern(true)),
         new("grindless", "Grindless", GrindlessDark, GrindlessLight),
         new("neutral", "Neutral", Look.NeutralDark, Look.NeutralLight),
         new("liquid", "Liquid", Look.Liquid, Look.LiquidLight),
@@ -36,6 +37,7 @@ internal static class Themes
         new("minimal", "Minimal", Look.Minimal, Look.MinimalLight),
         new("retro", "Retro", Look.Retro, Look.RetroLight),
         new("highContrast", "High contrast", Look.HighContrast, Look.HighContrastLight),
+        new(ObsidianId, "Modern 3 / Obsidian", ObsidianLook, ObsidianLook),
     ];
 
     private static readonly string[] names = BuildNames();
@@ -135,6 +137,27 @@ internal static class Themes
             look.SecondaryLabel = Styling.ToGlasswork(SentinelModernPalette.Muted);
             look.TertiaryLabel = Styling.ToGlasswork(SentinelModernPalette.Subtle);
         }
+        return look;
+    }
+
+    // Glasswork still owns the train controls, tooltips and menus. Match the Core canvas on every surface.
+    private static Look ObsidianLook()
+    {
+        static Glasswork.Color Token(uint rgb) => Styling.ToGlasswork(Obsidian.Color(rgb));
+        var look = Look.NeutralDark().WithAccent(Token(Obsidian.Mint))
+            .WithStatusColors(Token(Obsidian.Mint), Token(Obsidian.Gold), Token(Obsidian.Danger), Token(0x72dfbe));
+        look.Name = "Modern 3 / Obsidian";
+        look.Background = Token(0x141618);
+        look.SecondaryBackground = Token(Obsidian.Panel);
+        look.TertiaryBackground = Token(0x292c2f);
+        look.Label = Token(Obsidian.Ink);
+        look.SecondaryLabel = Token(Obsidian.Silver);
+        look.TertiaryLabel = Token(Obsidian.Muted);
+        look.OnAccent = Token(0x101513);
+        look.ToggleOff = Token(0x80878b);
+        look.RadiusSmall = RadiusSmall;
+        look.RadiusMedium = RadiusMedium;
+        look.RadiusLarge = RadiusLarge;
         return look;
     }
 

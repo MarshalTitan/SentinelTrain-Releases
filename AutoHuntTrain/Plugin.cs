@@ -117,14 +117,14 @@ public sealed class Plugin : IDalamudPlugin
         };
         Flags.Posted += Controller.NoteSpendingFlag;
         workflowCoordination = new Core.Ipc.WorkflowCoordination(this);
-        Fonts.Initialize(PluginInterface.UiBuilder, PluginDirectory);
+        Fonts.Initialize(PluginInterface.UiBuilder, PluginDirectory, ThemeTextScale);
         GlassworkHost = new GlassworkHost(PluginInterface, Svc.Log);
         GlassworkHost.Glass.PointerLight = false;
         // Every Grindless plugin hosts its own Glasswork, so a shared Ctrl+Shift+I would open one inspector per plugin.
         GlassworkHost.Inspector.Hotkey = ImGuiKey.None;
         Fonts.ShareWith(GlassworkHost.Fonts, PluginDirectory);
         ApplyTheme();
-        appWindow = new AppWindow(this);
+        appWindow = new AppWindow(this) { DesignFonts = new(PluginInterface) };
         WindowSystem.AddWindow(appWindow);
         WindowSystem.AddWindow(navArrowWindow);
 
@@ -185,7 +185,13 @@ public sealed class Plugin : IDalamudPlugin
         ECommonsMain.Dispose();
     }
 
-    public void ApplyTheme() => Themes.Apply(GlassworkHost, Configuration.Theme, Configuration.LightTheme);
+    private float ThemeTextScale => Configuration.Theme == Themes.ObsidianId ? Configuration.Design.TextScale : 1f;
+
+    public void ApplyTheme()
+    {
+        Fonts.SetTextScale(ThemeTextScale);
+        Themes.Apply(GlassworkHost, Configuration.Theme, Configuration.LightTheme);
+    }
 
     public void OnLanguageChanged()
     {

@@ -158,10 +158,10 @@ internal sealed class PluginsPage
 
         var start = ImGui.GetCursorScreenPos();
         var width = ImGui.GetContentRegionAvail().X;
-        using var cardStyle = ImRaii.PushColor(ImGuiCol.Text, SentinelModernPalette.Text)
-            .Push(ImGuiCol.Button, SentinelModernPalette.SurfaceRaised)
-            .Push(ImGuiCol.ButtonHovered, SentinelModernPalette.SurfaceHover);
-        SentinelStatusCard.Draw(info.InternalName, info.DisplayName, label, tone, ImGuiHelpers.GlobalScale,
+        using var cardStyle = ImRaii.PushColor(ImGuiCol.Text, SentinelThemePalette.Text)
+            .Push(ImGuiCol.Button, SentinelThemePalette.SurfaceRaised)
+            .Push(ImGuiCol.ButtonHovered, SentinelThemePalette.SurfaceHover);
+        SentinelStatusCard.Draw(info.InternalName, info.DisplayName, label, tone, ObsidianStyle.Active ? ObsidianStyle.Scale : ImGuiHelpers.GlobalScale,
             Purpose(plugin), details, primary, secondary);
         var end = new Vector2(start.X + width, ImGui.GetCursorScreenPos().Y);
         if (ImGui.IsWindowHovered() && ImGui.IsMouseHoveringRect(start, end) && ImGui.IsMouseClicked(ImGuiMouseButton.Right))

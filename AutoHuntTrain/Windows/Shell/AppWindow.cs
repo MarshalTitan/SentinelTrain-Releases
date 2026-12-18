@@ -1,4 +1,7 @@
+using AutoHuntTrain.Core;
+using AutoHuntTrain.Core.External;
 using AutoHuntTrain.Windows.Pages;
+using AutoHuntTrain.Windows.Sections;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Utility;
 using Dalamud.Interface.Utility.Raii;
@@ -33,6 +36,16 @@ public sealed class AppWindow : Window, IDisposable
         MinimumSize = new Vector2(HeaderBar.MinimumWidth, Layout.HeaderHeight + Layout.DockHeight + MinimumBodyHeight),
         MaximumSize = Unbounded,
     };
+
+    private static readonly ObsidianIcon[] PageIcons =
+    [
+        ObsidianIcon.Train, ObsidianIcon.Tune, ObsidianIcon.History, ObsidianIcon.Plug,
+        ObsidianIcon.List, ObsidianIcon.Book, ObsidianIcon.Crest
+    ];
+    private readonly ObsidianPage[] navigation = new ObsidianPage[PageIcons.Length];
+    private bool obsidian;
+    private ObsidianStyle.Scope designScope;
+    public ObsidianFonts? DesignFonts { get; init; }
 
     private readonly Plugin plugin;
     private readonly TrainPage trainPage = new();
@@ -70,7 +83,7 @@ public sealed class AppWindow : Window, IDisposable
 
     public bool Compact => compact;
 
-    public void Dispose() { }
+    public void Dispose() => DesignFonts?.Dispose();
 
     public void Show(Page target)
     {
@@ -108,15 +121,18 @@ public sealed class AppWindow : Window, IDisposable
 
     public override void PreDraw()
     {
-        bodyFont = Fonts.PushBody();
+        obsidian = plugin.Configuration.Theme == Themes.ObsidianId;
         chrome = Styling.PushChrome(Vector2.Zero);
+        if (obsidian) designScope = ObsidianStyle.Push(plugin.Configuration.Design, DesignFonts);
+        bodyFont = Fonts.PushBody();
         AdvanceCollapse();
         var alpha = SentinelWindowOpacity.Normalize(plugin.Configuration.WindowOpacity);
-        if (alpha < 1f) ImGui.SetNextWindowBgAlpha(Styling.WindowBg.W * alpha);
+        if ((!obsidian || compact) && alpha < 1f) ImGui.SetNextWindowBgAlpha(Styling.WindowBg.W * alpha);
 
         var wasSizeDriven = sizeDriven;
         sizeDriven = compact || collapse > 0f;
         Flags = sizeDriven ? BaseFlags | ImGuiWindowFlags.NoResize : BaseFlags;
+        if (obsidian && !sizeDriven) Flags |= ImGuiWindowFlags.NoBackground;
         SizeConstraints = sizeDriven ? CompactConstraints : ExpandedConstraints;
 
         if (!plugin.Configuration.DragWindowFromAnywhere)
@@ -139,13 +155,16 @@ public sealed class AppWindow : Window, IDisposable
             return;
         }
 
+        if (obsidian)
+            Size = Vector2.Clamp(ImGui.GetIO().DisplaySize / ImGuiHelpers.GlobalScale - new Vector2(32),
+                ExpandedConstraints.MinimumSize, DefaultSize);
         SizeCondition = ImGuiCond.FirstUseEver;
     }
 
     private void AdvanceCollapse()
     {
         var target = compact ? 1f : 0f;
-        if (Motion.Reduced)
+        if (obsidian || Motion.Reduced)
         {
             collapse = target;
             return;
@@ -165,15 +184,25 @@ public sealed class AppWindow : Window, IDisposable
 
     public override void PostDraw()
     {
-        chrome?.Dispose();
-        chrome = null;
         bodyFont?.Dispose();
         bodyFont = null;
+        if (obsidian)
+        {
+            designScope.Dispose();
+            designScope = default;
+        }
+        chrome?.Dispose();
+        chrome = null;
     }
 
     public override void Draw()
     {
         var opacity = SentinelWindowOpacity.Normalize(plugin.Configuration.WindowOpacity);
+        if (obsidian && collapse < 0.999f)
+        {
+            DrawObsidian(opacity);
+            return;
+        }
         if (Themes.UsesGlass)
         {
             plugin.GlassworkHost.DrawWindowBackground(Styling.WindowRounding, Themes.GlassAmount * opacity, Themes.IsLight);
@@ -206,6 +235,59 @@ public sealed class AppWindow : Window, IDisposable
             ImGui.GetStyle().Alpha * MathF.Max(0.001f, 1f - collapse));
         DrawBody(windowPos, windowSize, headerHeight, windowRounding);
         if (!sizeDriven) DrawResizeGrip(dl, windowPos + windowSize);
+    }
+
+    private void DrawObsidian(float opacity)
+    {
+        var config = plugin.Configuration;
+        var scale = ImGuiHelpers.GlobalScale;
+        expandedSize = ImGui.GetWindowSize() / scale;
+        var info = ReadyState.Resolve(plugin.Controller);
+        var state = ReadyState.ShortLabel(info.Kind);
+        var color = info.Kind switch
+        {
+            ReadyState.Kind.SetupNeeded => Obsidian.Danger,
+            ReadyState.Kind.Paused => Obsidian.Gold,
+            _ => Obsidian.Mint
+        };
+        for (var i = 0; i < navigation.Length; i++)
+        {
+            var target = (Page)i;
+            uint badge = target switch
+            {
+                Page.Plugins when !ExternalPlugins.AllRequiredReady() => Obsidian.Danger,
+                Page.Train when plugin.Controller.Running => Obsidian.Mint,
+                Page.Changelog when target != page && config.HasUnseenChangelog => Obsidian.Mint,
+                Page.Log when target != page && RunLog.Unseen is { } level =>
+                    level == RunLogLevel.Error ? Obsidian.Danger : Obsidian.Gold,
+                _ => 0
+            };
+            navigation[i] = new(i, NavRail.Label(target), PageIcons[i], target == Page.Log) { BadgeColor = badge };
+        }
+
+        ObsidianWindow.Draw("Sentinel Train", scale, config.Design, new(opacity, value => config.WindowOpacity = value, config.Save),
+            false, ToggleCompact, () => IsOpen = false, state, navigation, (int)page, next => Show((Page)next),
+            [new(state, color, info.Detail)], DrawObsidianContent);
+    }
+
+    private void DrawObsidianContent(ObsidianCanvas canvas)
+    {
+        // Keep the active ride controls fixed and available on every page, outside the scrollable train list.
+        var available = ImGui.GetContentRegionAvail();
+        var scale = ImGuiHelpers.GlobalScale;
+        var dock = page == Page.Train ? Layout.DockHeight * scale : plugin.Controller.Running ? MiniPlayer.Height() : 0;
+        var origin = ImGui.GetCursorScreenPos();
+        var height = Math.Max(1, available.Y - dock);
+        using (ImRaii.PushStyle(ImGuiStyleVar.WindowPadding, new Vector2(8f, 14f) * scale))
+        using (var body = ImRaii.Child("##train_page", new Vector2(available.X, height), false, ImGuiWindowFlags.AlwaysUseWindowPadding))
+        {
+            if (body) DrawPage();
+        }
+        if (dock <= 0f) return;
+        ImGui.SetCursorScreenPos(origin + new Vector2(0, height));
+        var dockSize = new Vector2(available.X, dock);
+        if (page == Page.Train) ActionDock.Draw(plugin, dockSize, 12f * scale);
+        else if (MiniPlayer.Draw(plugin, dockSize, 12f * scale)) Show(Page.Train);
     }
 
     private static void DrawResizeGrip(ImDrawListPtr dl, Vector2 corner)

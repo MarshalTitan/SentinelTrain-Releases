@@ -25,8 +25,11 @@ internal static class TextDraw
 
     public static Vector2 MeasureWrapped(string text, float wrapWidth) => ImGui.CalcTextSize(text, false, wrapWidth);
 
+    private static Vector2 Align(Vector2 position) => SentinelCore.UI.ObsidianStyle.Active
+        ? new Vector2(MathF.Round(position.X), MathF.Round(position.Y)) : position;
+
     public static void At(string text, Vector2 pos, Vector4 color)
-        => ImGui.GetWindowDrawList().AddText(pos, Paint.Col(color), text);
+        => ImGui.GetWindowDrawList().AddText(Align(pos), Paint.Col(color), text);
 
     public static void Right(string text, float rightX, float y, Vector4 color)
         => At(text, new Vector2(rightX - Measure(text).X, y), color);
@@ -41,7 +44,7 @@ internal static class TextDraw
     }
 
     public static void Wrapped(string text, Vector2 pos, float wrapWidth, Vector4 color)
-        => ImGui.GetWindowDrawList().AddText(ImGui.GetFont(), ImGui.GetFontSize(), pos, Paint.Col(color), text, wrapWidth);
+        => ImGui.GetWindowDrawList().AddText(ImGui.GetFont(), ImGui.GetFontSize(), Align(pos), Paint.Col(color), text, wrapWidth);
 
     public static void Hint(string text)
     {
@@ -82,7 +85,7 @@ internal static class TextDraw
         {
             var glyph = IconGlyphs.Of(icon);
             var size = Measure(glyph) * sizeScale;
-            ImGui.GetWindowDrawList().AddText(ImGui.GetFont(), ImGui.GetFontSize() * sizeScale, center - size * 0.5f, Paint.Col(color), glyph, 0f);
+            ImGui.GetWindowDrawList().AddText(ImGui.GetFont(), ImGui.GetFontSize() * sizeScale, Align(center - size * 0.5f), Paint.Col(color), glyph, 0f);
         }
     }
 

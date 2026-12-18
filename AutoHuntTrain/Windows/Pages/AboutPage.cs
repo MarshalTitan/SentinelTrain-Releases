@@ -217,6 +217,12 @@ internal sealed partial class AboutPage
         var size = TextDraw.Measure(text);
         var dl = ImGui.GetWindowDrawList();
         dl.PushClipRect(position, position + new Vector2(width, size.Y), true);
+        if (SentinelCore.UI.ObsidianStyle.Active)
+        {
+            TextDraw.At(text, position, Styling.TextStrong);
+            dl.PopClipRect();
+            return;
+        }
         var bloom = Styling.WithAlpha(Styling.AccentGlow, 0.22f);
         for (var index = 0; index < BloomOffsets.Length; index++)
         {

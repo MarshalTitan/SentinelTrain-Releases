@@ -55,6 +55,7 @@ internal static class Fonts
     private static ushort[] latinRanges = [0];
     private static ushort[] mergeRanges = [0];
     private static int cjkFace = NotoCjkJapaneseFace;
+    private static float textScale = 1f;
     private static float unitPx = UiBuilder.DefaultFontSizePx;
 
     private static IFontHandle? body;
@@ -65,8 +66,9 @@ internal static class Fonts
     private static IFontHandle? iconLarge;
     private static IFontHandle? iconDisplay;
 
-    public static void Initialize(IUiBuilder uiBuilder, string pluginDirectory)
+    public static void Initialize(IUiBuilder uiBuilder, string pluginDirectory, float scale = 1f)
     {
+        textScale = scale;
         builder = uiBuilder;
         atlas = uiBuilder.FontAtlas;
         latinFont = LoadLatinFont(Path.Combine(pluginDirectory, "Fonts", LatinFontFile));
@@ -85,6 +87,14 @@ internal static class Fonts
         {
             _ = atlas.BuildFontsAsync();
         }
+    }
+
+    // Keep the localized font ranges and rasterize at the committed size, never on every slider frame.
+    public static void SetTextScale(float value)
+    {
+        if (Math.Abs(textScale - value) < 0.001f) return;
+        textScale = value;
+        Rebuild();
     }
 
     public static void OnLanguageChanged() => Rebuild();
@@ -221,7 +231,7 @@ internal static class Fonts
     // always included so the language picker renders in any active language.
     private static void RefreshRanges()
     {
-        unitPx = builder?.DefaultFontSpec.SizePx ?? UiBuilder.DefaultFontSizePx;
+        unitPx = (builder?.DefaultFontSpec.SizePx ?? UiBuilder.DefaultFontSizePx) * textScale;
 
         var latin = new bool[GlyphRanges.CodepointCount];
         var merge = new bool[GlyphRanges.CodepointCount];

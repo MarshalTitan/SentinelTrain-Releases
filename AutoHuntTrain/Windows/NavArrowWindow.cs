@@ -8,6 +8,7 @@ using Dalamud.Interface.Windowing;
 using ECommons.DalamudServices;
 using FFXIVClientStructs.FFXIV.Client.Game.Control;
 using System.Numerics;
+using SentinelCore.UI;
 
 namespace AutoHuntTrain.Windows;
 
@@ -44,9 +45,19 @@ internal sealed class NavArrowWindow : Window
 
     private static readonly Vector2 DefaultPosition = new(200f, 200f);
 
-    // The arrow points across the game world rather than sitting on the window's surfaces, so it keeps the brand gold under
-    // every theme, where its dark outline reads over any ground.
+    // Keep the outline legible over the world. Only Obsidian changes the original gold waypoint.
     private static readonly Palette brand = Palette.Grindless();
+    private static Vector4 Arrow => ObsidianStyle.Active ? Styling.AccentGlow : brand.AccentGlow;
+    private static Vector4 Shadow => ObsidianStyle.Active ? Styling.AccentNebula : brand.AccentNebula;
+    private ObsidianStyle.Scope theme;
+
+    public override void PreDraw()
+    {
+        var config = Plugin.Instance.Configuration;
+        theme = config.Theme == Themes.ObsidianId ? ObsidianStyle.Push(config.Design) : default;
+    }
+
+    public override void PostDraw() => theme.Dispose();
 
     private float handedness = 1f;
     private float yawSign = 1f;
@@ -227,16 +238,16 @@ internal sealed class NavArrowWindow : Window
         var notchOutline = center + Rotate(new Vector2(0f, radius * 0.28f + grow), angle);
         var rightOutline = center + Rotate(new Vector2(radius * 0.72f + grow, radius * 0.55f + grow), angle);
         drawList.AddQuadFilled(tipOutline, leftOutline, notchOutline, rightOutline, Paint.Col(Styling.WithAlpha(Styling.InkOnGlow, 0.7f)));
-        drawList.AddTriangleFilled(tip, left, notch, Paint.Col(brand.AccentGlow));
-        drawList.AddTriangleFilled(tip, notch, right, Paint.Col(brand.AccentNebula));
+        drawList.AddTriangleFilled(tip, left, notch, Paint.Col(Arrow));
+        drawList.AddTriangleFilled(tip, notch, right, Paint.Col(Shadow));
     }
 
     private static void DrawArrived(ImDrawListPtr drawList, Vector2 center, float scale)
     {
         var radius = ArrowRadius * 0.8f * scale;
         drawList.AddCircle(center, radius, Paint.Col(Styling.WithAlpha(Styling.InkOnGlow, 0.8f)), 0, (ArrivedRingThickness + 2f) * scale);
-        drawList.AddCircle(center, radius, Paint.Col(brand.AccentGlow), 0, ArrivedRingThickness * scale);
-        drawList.AddCircleFilled(center, ArrivedDotRadius * scale, Paint.Col(brand.AccentGlow));
+        drawList.AddCircle(center, radius, Paint.Col(Arrow), 0, ArrivedRingThickness * scale);
+        drawList.AddCircleFilled(center, ArrivedDotRadius * scale, Paint.Col(Arrow));
     }
 
     private static void DrawLabel(ImDrawListPtr drawList, float left, float area, string text, float scale)

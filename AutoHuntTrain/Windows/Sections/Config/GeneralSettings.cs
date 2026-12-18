@@ -3,6 +3,7 @@ using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using Dalamud.Interface.Utility;
 using Glasswork.Backend;
+using SentinelCore.UI;
 
 namespace AutoHuntTrain.Windows.Sections.Config;
 
@@ -44,13 +45,32 @@ internal static class GeneralSettings
             Gw.Tooltip(Loc.T(L.Settings.ThemeHelp));
             Gw.EndRow();
 
-            Gw.BeginRow(Loc.T(L.Settings.Appearance), default, "##aht_general_appearance");
-            DrawAppearance(configuration);
-            Gw.Tooltip(Loc.T(L.Settings.AppearanceHelp));
-            Gw.EndRow();
+            if (configuration.Theme != Themes.ObsidianId)
+            {
+                Gw.BeginRow(Loc.T(L.Settings.Appearance), default, "##aht_general_appearance");
+                DrawAppearance(configuration);
+                Gw.Tooltip(Loc.T(L.Settings.AppearanceHelp));
+                Gw.EndRow();
+            }
         }
 
         Gw.EndSection();
+
+        if (configuration.Theme == Themes.ObsidianId)
+        {
+            var options = configuration.Design;
+            options.DrawTextSize(() =>
+            {
+                Fonts.SetTextScale(options.TextScale);
+                configuration.Save();
+            });
+            var icons = options.IconRail;
+            if (ObsidianStyle.Checkbox("Icons only in sidebar", ref icons))
+            {
+                options.IconRail = icons;
+                configuration.Save();
+            }
+        }
 
         if (Gw.Button(Loc.T(L.Settings.ThemesBy), ButtonStyle.Plain, ButtonSize.Regular, linkGlyph))
         {

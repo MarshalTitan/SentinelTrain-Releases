@@ -26,6 +26,8 @@ public sealed partial class Configuration : IPluginConfiguration
 
     public bool LightTheme { get; set; }
 
+    public SentinelCore.UI.ObsidianOptions Design { get; set; } = new();
+
     public float WindowOpacity { get; set; } = 1f;
 
     // The bundled hunt preset is rewritten in the combat plugin only while this trails its revision, so edits to it survive otherwise.
@@ -47,12 +49,14 @@ public sealed partial class Configuration : IPluginConfiguration
     public static Configuration CreateFresh() => new()
     {
         Version = CurrentVersion,
+        Theme = AutoHuntTrain.Windows.Themes.ObsidianId,
         TrainListView = TrainListView.Everywhere,
     };
 
     // True when the loaded config was older and changed, so the caller saves it once.
     public bool Migrate()
     {
+        Design ??= new();
         if (Version >= CurrentVersion)
         {
             return false;
