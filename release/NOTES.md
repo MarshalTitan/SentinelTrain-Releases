@@ -1,5 +1,7 @@
-Sentinel Train 0.1.0.15 starts travel on a verified conductor’s valid map link, including a plain Living Memory pin with no rank or special wording. The rider no longer waits at the aetheryte for Sonar. Your configured movement delays and teleport choices still apply.
+Sentinel Train 0.1.0.16 checks conductor links before changing maps. Same-map flags keep their immediate departure. A zone change gets a three-second correction window from the time the link was posted. Time spent fighting or waiting on the speaker already counts.
 
-With **Check shared spawns on approach** enabled, Train checks an unlabelled shared A/S point while travelling. If still uncertain about 70 yalms out, it allows up to four seconds for identification. If the spot stays unconfirmed, Train holds back for the next link. S warnings, withdrawn links and dead marks still override travel. Combat still requires a local live A rank at 95% HP or below.
+Train stays in the current zone for S-rank detours, links outside the announced expansions, and explicit conductor warnings. The full advertised route counts on double and triple trains. Manual rides without a listing still use the conductor, spawn and warning checks.
 
-**Settings → Feed → Catch up with Faloop** also checks recent resets in the background on announced rides, at most once every 30 seconds. A recent reset can rule out a named mark. An unnamed pin needs recent resets for every known A rank on that map in the same world and instance. An open timer alone cannot identify a live mark. A verified link can proceed even when Faloop is unavailable.
+Two different players warning about the pending link in enabled local hunt chat can also stop that teleport. Repeating a warning in multiple channels counts once. Other players cannot select a destination. Train continues listening for a corrected call. The same review applies to party teleport offers.
+
+These checks recognize specific English phrases and cannot determine intent. A plausible in-route decoy without warnings may still pass. An open Faloop timer alone never confirms a pin.

@@ -29,6 +29,7 @@
     <Compile Include="../../AutoHuntTrain/Core/Train/TrainSearch.cs" Link="TrainSearch.cs" />
     <Compile Include="../../AutoHuntTrain/Core/Train/RideRecovery.cs" Link="RideRecovery.cs" />
     <Compile Include="../../AutoHuntTrain/Core/Train/RideSafety.cs" Link="RideSafety.cs" />
+    <Compile Include="../../AutoHuntTrain/Core/Train/RideTeleport.cs" Link="RideTeleport.cs" />
     <Compile Include="../../AutoHuntTrain/Core/Marks/HuntMarkRank.cs" Link="HuntMarkRank.cs" />
     <Compile Include="../../AutoHuntTrain/Core/Ipc/HuntCombatPreset.cs" Link="HuntCombatPreset.cs" />
     <Compile Include="../InstanceCalls/Fakes.cs" Link="Fakes.cs" />

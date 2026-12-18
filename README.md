@@ -5,6 +5,16 @@ Sentinel Train is an independent Dalamud API 15 hunt-train plugin maintained by 
 Based on Auto Hunt Train by XeldarAlz  
 https://gitlab.com/grindless/ffxiv-autohunttrain
 
+## Teleport safeguards · 0.1.0.16
+
+Sentinel Train 0.1.0.16 checks conductor links before changing maps. Same-map flags keep their immediate departure. A zone change gets a three-second correction window from the time the link was posted. Time spent fighting or waiting on the speaker already counts.
+
+Train stays in the current zone for S-rank detours, links outside the announced expansions, and explicit conductor warnings. The full advertised route counts on double and triple trains. Manual rides without a listing still use the conductor, spawn and warning checks.
+
+Two different players warning about the pending link in enabled local hunt chat can also stop that teleport. Repeating a warning in multiple channels counts once. Other players cannot select a destination. Train continues listening for a corrected call. The same review applies to party teleport offers.
+
+These checks recognize specific English phrases and cannot determine intent. A plausible in-route decoy without warnings may still pass. An open Faloop timer alone never confirms a pin.
+
 ## Conductor links · 0.1.0.15
 
 Sentinel Train 0.1.0.15 starts travel on a verified conductor’s valid map link, including a plain Living Memory pin with no rank or special wording. The rider no longer waits at the aetheryte for Sonar. Your configured movement delays and teleport choices still apply.
@@ -92,8 +102,8 @@ Only reports received while the plugin is running are available. The regional re
 **Train → A and S rank spawn locations** lists the bundled Hunt Helper points for 47 zones. The list shows possible spawn sites. A listed coordinate does not establish that a particular enemy is alive. The rider compares the original map payload in world X/Z against the nearest point for each rank using an eight-yalm radius.
 
 - A manual or announced conductor must match both name and home world. An announcement without a home world assumes the train world. For a visitor, set the correct `First Last@World` manually. An unnamed train needs a separate instruction plus a valid stop or two distinct plausible stops from the same player. Repeats, changes to the instance number alone and a name in the first link are insufficient.
-- A verified conductor’s flags can start travel on the next update. Other speakers and knockout recovery retain the three-second correction window. English warnings from the same speaker such as “wrong link” and “ignore the next link” can withdraw a post or skip the next one. These checks cannot verify someone's intent. Unmatched party teleports require manual review. Queued stops expire after two minutes unless you set a longer late-join window.
-- S detours use a direct attuned aetheryte only. The ride listens for the conductor's next link there. With **Settings → Ride → Check shared spawns on approach** enabled, an unlabelled shared point is checked on the way. An A call, a local A sighting or a matching Sonar report can confirm it. After four seconds near an unresolved pin the rider waits for a new link. Turning this off allows unconfirmed shared stops. Explicit S warnings still override the trip.
+- A verified conductor’s same-map flags can start travel on the next update. Cross-map flags, other speakers and knockout recovery retain the three-second correction window. English warnings from the same speaker such as “wrong link” and “ignore the next link” can withdraw a post or skip the next one. These checks cannot verify someone's intent. Unmatched party teleports require manual review. Queued stops expire after two minutes unless you set a longer late-join window.
+- S detours stay in the current zone. Train can park at an attuned aetheryte on that same map while waiting for the next link. With **Settings → Ride → Check shared spawns on approach** enabled, an unlabelled shared point is checked on the way. An A call, a local A sighting or a matching Sonar report can confirm it. After four seconds near an unresolved pin the rider waits for a new link. Turning this off allows unconfirmed shared stops. Explicit S warnings still override the trip.
 - For optional corroboration, enable A and S hunt reports and death messages in Sonar with in-game chat output set to Echo. Only matching world, territory, map, instance and nearby coordinates received within 90 seconds are used. Sonar does not give the original observation time in chat. Death reports veto a stop. The external feed cannot start a ride or grant credit.
 - Train combat requires the local A to be alive and at or below 95% HP. The pull timer gives up, even with the old wait setting off. Warrior and Marauder request one Tomahawk per target and use BossMod for dodging. Enable the rotation-after-tag option for a full rotation afterward. Other jobs keep their selected combat mode. Only run one controller. Independent plugins can still move or attack on their own.
 - **Settings → Ride → When the ride ends → Return to Ul'dah and wait** remains optional. Another eligible auto-join takes priority. Manual Stop does not trigger standby.

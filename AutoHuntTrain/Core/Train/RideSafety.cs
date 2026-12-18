@@ -150,7 +150,9 @@ internal sealed class LinkReview
 {
     internal bool Withdrawn;
     internal bool FinalMark;
-    internal bool ResetReported;
+    internal bool ResetReported { get; set; }
+    internal TransferWarnings Warnings { get; } = new();
+    internal string? TransferBlock { get; set; }
     internal bool ChatterOrStaging;
     internal RankSignal Signal;
     internal bool CrystalOnly { get; private set; }
@@ -218,12 +220,12 @@ internal sealed class RideCalls
         => SCall.IsMatch(text.Trim()) ? RankSignal.S : ACall.IsMatch(text.Trim()) ? RankSignal.A : RankSignal.None;
 
     // A direction in a separate message can precede the link or retract the last Shout/Yell copies.
-    // A stranger cannot retract, authorize or consume another player's next link.
+    // Speaker context never leaks into a different player's directions.
     internal bool Speak(RideSpeaker speaker, DateTime now, string text, RankSignal named = RankSignal.None,
         uint nameId = 0, bool allowFinalMark = true)
     {
-        var next = Next.IsMatch(text);
-        var withdraw = Withdraw.IsMatch(text);
+        var withdraw = Withdraw.IsMatch(text) || RideTeleport.Warning(text);
+        var next = Next.IsMatch(text) || (withdraw && RideTeleport.WarnsNext(text));
         var hint = Rank(text) | named;
         // An A-rank question or party request cannot confirm a shared spawn. Keep negative warnings.
         if (ConductorEvidence.IsChatter(text))
@@ -245,7 +247,7 @@ internal sealed class RideCalls
             }
             return false;
         }
-        if (!withdraw && hint == RankSignal.None) return false;
+        if (!withdraw && !next && hint == RankSignal.None) return false;
         var state = For(speaker, now);
         if (withdraw)
         {
@@ -253,7 +255,9 @@ internal sealed class RideCalls
             state.HintUntil = default;
             state.NamedA = 0;
         }
-        if (next)
+        // "Bot check" before a new pin must not consume a previous legitimate
+        // stop. Right after a pin, the same warning retracts that pin instead.
+        if (next || (RideTeleport.DecoyCall(text) && now - state.LastLink > FollowUp))
         {
             state.IgnoreUntil = now + NextWindow;
             return true;
@@ -298,7 +302,8 @@ internal sealed class RideCalls
         var state = For(speaker, now);
         var review = new LinkReview
         {
-            Withdrawn = now <= state.IgnoreUntil || Withdraw.IsMatch(text) || NonDestination.IsMatch(text)
+            Withdrawn = now <= state.IgnoreUntil || Withdraw.IsMatch(text) || RideTeleport.Warning(text)
+                || NonDestination.IsMatch(text) || RideTeleport.NonTrainLink(text)
                 || (TrainEndPhrases.Find(text) != null && !ConductorEvidence.CallsFinalMark(text)
                     && !ConductorEvidence.CallsNextMark(text)),
             ChatterOrStaging = ConductorEvidence.IsChatter(text) || ConductorEvidence.IsStaging(text),

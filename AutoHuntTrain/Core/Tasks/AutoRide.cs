@@ -653,8 +653,18 @@ internal sealed partial class AutoRide : AutoCommon
 
             await HoldWhileTyping("the way to the flag");
             if (IsMarkKnockedOut()) continue;
+            // Keep listening on the original map. A correction can replace pending
+            // immediately, including a new same-zone pin that needs no delay.
+            if (hasPending && !TransferReady(pending) && pending.Review is { Withdrawn: false }
+                && FreshForDeparture(pending))
+            {
+                Status = $"Checking the link to {TerritoryNames.Of(pending.TerritoryId)} before teleporting";
+                await NextFrame(3);
+                continue;
+            }
             if (!TryTakePending(out var flag))
             {
+                ShowWaiting();
                 continue;
             }
 
@@ -763,6 +773,7 @@ internal sealed partial class AutoRide : AutoCommon
             var offset = post.Site.Distance(HuntMarkRank.A, out _);
             var reason = ConductorEvidence.IsChatter(post.Message) ? "question or chatter"
                 : ConductorEvidence.IsStaging(post.Message) ? "staging call"
+                : post.Review?.TransferBlock is { } block ? block
                 : offset is null or > RideSafety.StopRadius ? "outside A-rank spawn range"
                 : post.Review?.ResetReported == true ? "recent Faloop reset"
                 : post.Review?.KnownDead(post.Instance) == true ? "dead mark" : "failed rank or map checks";
@@ -787,6 +798,12 @@ internal sealed partial class AutoRide : AutoCommon
         NoteFlagAgainstInstanceRequest(heard, post);
         pending = post;
         hasPending = true;
+        if (post.TerritoryId != Svc.ClientState.TerritoryType)
+        {
+            Diag($"Ride: checking {TerritoryNames.Of(post.TerritoryId)} before changing maps. Listening for corrections for {RideSafety.ReviewSeconds}s from the post.");
+            if (announcement is { } plan)
+                Plugin.Instance.ARanks.PollFaloop(plan, DateTime.UtcNow, CancelToken, activeRide: session.JoinedTrain);
+        }
         quietSinceMs = Environment.TickCount64;
         var note = travelling ? "; it supersedes the leg in progress" : engaging ? "; it is taken once the fight ends" : string.Empty;
         if (thanked)
@@ -1096,7 +1113,7 @@ internal sealed partial class AutoRide : AutoCommon
         territoryId = 0;
         if (IsMarkKnockedOut() || engaging || (!hasPending && !hasLegFlag)) return false;
         var flag = hasPending ? pending : legFlag;
-        if (!StillOurs(flag) || !RideSafety.CanTravel(Inspect(flag))) return false;
+        if (!TransferReady(flag) || !StillOurs(flag) || !RideSafety.CanTravel(Inspect(flag))) return false;
         territoryId = flag.TerritoryId;
         return true;
     }
@@ -1129,8 +1146,17 @@ internal sealed partial class AutoRide : AutoCommon
         }
 
         hasPending = false;
-        if (!FreshForDeparture(flag) || !StillOurs(flag) || Inspect(flag) == RideStop.Reject
-            || CancelToken.IsCancellationRequested) return false;
+        if (!TransferReady(flag) || !FreshForDeparture(flag) || !StillOurs(flag) || Inspect(flag) == RideStop.Reject
+            || CancelToken.IsCancellationRequested)
+        {
+            if (!CancelToken.IsCancellationRequested && flag.TerritoryId != Svc.ClientState.TerritoryType)
+            {
+                var reason = flag.Review is { Withdrawn: true } ? "conductor warning or withdrawal"
+                    : flag.Review?.TransferBlock ?? "destination no longer verified";
+                Diag($"Ride: staying on this map. Skipped {TerritoryNames.Of(flag.TerritoryId)} link ({reason}).");
+            }
+            return false;
+        }
         lastFlagAtMs = Environment.TickCount64;
         return true;
     }
@@ -1148,7 +1174,8 @@ internal sealed partial class AutoRide : AutoCommon
         lastLocalSeen = default;
         var leg = new RideLeg(flag, label, TakeTeleportOffer(flag, label, zoneName), teleportAfterReturn)
         {
-            CheckRank = () => !hasPending && !conductorEnded && StillOurs(flag) ? Inspect(flag) : RideStop.Reject,
+            CheckRank = () => !hasPending && !conductorEnded && !IsMarkKnockedOut()
+                && TransferReady(flag) && StillOurs(flag) ? Inspect(flag) : RideStop.Reject,
         };
         teleportAfterReturn = false;
         var completed = false;

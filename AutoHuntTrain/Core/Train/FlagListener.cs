@@ -71,6 +71,7 @@ internal sealed class FlagListener : IDisposable
 
     private readonly RideCalls calls = new();
     private readonly Queue<FlagPost> reviewing = new();
+    private FlagPost? transfer;
     internal ConductorIdentity RidingConductor { get; set; } = ConductorIdentity.None;
     private readonly FlagPost[] posts = new FlagPost[Capacity];
     private readonly IChatGui.OnHandleableChatMessageDelegate onChatMessage;
@@ -101,6 +102,7 @@ internal sealed class FlagListener : IDisposable
     {
         Svc.Framework.Update -= PublishReviewed;
         reviewing.Clear();
+        transfer = null;
         calls.Clear();
         Array.Clear(posts);
         start = count = 0;
@@ -203,7 +205,10 @@ internal sealed class FlagListener : IDisposable
         var review = calls.Link(new RideSpeaker(name, worldId, world), now, text, site);
         if (review.Withdrawn)
         {
-            RunLog.Debug("Flag skipped: warning, multiple destinations or mismatched map.");
+            if (RidingConductor.IsSet && RideSafety.SameSpeaker(RidingConductor.Name, RidingConductor.WorldId, name, worldId))
+                RunLog.Info($"Ride: skipped {TerritoryNames.Of(territoryId)} link after a warning, withdrawal or non-train call. Still listening here.");
+            else
+                RunLog.Debug("Flag skipped: warning, withdrawal or non-train call.");
             return;
         }
         review.Signal |= NamedRank(text, out var namedA);
@@ -216,6 +221,9 @@ internal sealed class FlagListener : IDisposable
             link.RawX / RawCoordinateScale, link.RawY / RawCoordinateScale,
             link.XCoord, link.YCoord, instance, fromLink, text) { ObservedWorldId = world, ObservedTerritoryId = Svc.ClientState.TerritoryType,
                 ObservedInstance = Ipc.LifestreamIPC.Instance.CurrentInstance(), Review = review };
+        // Capture the pin immediately so a warning in the same frame also counts.
+        if (RidingConductor.IsSet && RidingConductor.Matches(post))
+            transfer = post.ObservedTerritoryId != post.TerritoryId ? post : null;
         if (reviewing.Count == 0) Svc.Framework.Update += PublishReviewed;
         if (reviewing.Count >= Capacity) reviewing.Dequeue();
         reviewing.Enqueue(post);
@@ -337,7 +345,19 @@ internal sealed class FlagListener : IDisposable
         var speaker = new RideSpeaker(name, worldId, Svc.PlayerState.CurrentWorld.RowId);
         var namedA = 0u;
         var hint = Spoken is null ? RankSignal.None : NamedRank(text, out namedA);
-        if (calls.Speak(speaker, DateTime.UtcNow, text, hint, namedA, allowFinalMark: Listening(chatType))) return;
+        var now = DateTime.UtcNow;
+        // Only enabled local hunt channels can supply independent warnings. A party
+        // message can still retract the conductor's own flag through Speak below.
+        if (transfer is { } post && Listening(chatType))
+        {
+            if (!RidingConductor.Matches(post) || post.Review is not { Withdrawn: false } review
+                || now - post.PostedAtUtc > TimeSpan.FromSeconds(RideSafety.ReviewSeconds))
+                transfer = null;
+            else if (review.Warnings.Report(new RideSpeaker(post.SenderName, post.SenderWorldId, post.ObservedWorldId),
+                speaker, post.ObservedTerritoryId, Svc.ClientState.TerritoryType, post.TerritoryId, post.PostedAtUtc, now, text))
+                RunLog.Info($"Ride: two different riders warned against the pending link to {TerritoryNames.Of(post.TerritoryId)}. Staying on this map.");
+        }
+        if (calls.Speak(speaker, now, text, hint, namedA, allowFinalMark: Listening(chatType))) return;
         Spoken?.Invoke(new SpokenLine(name, worldId, chatType, text));
     }
 

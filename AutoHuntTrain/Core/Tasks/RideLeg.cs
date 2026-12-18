@@ -236,6 +236,8 @@ internal sealed partial class RideLeg(FlagPost flag, string label, bool alreadyB
 
     private async Task<bool> EnterZone(uint territoryId, Vector3 flat, string zoneName)
     {
+        bool MayLeave() => !CancelToken.IsCancellationRequested && RideSafety.CanTravel(CheckRank());
+        if (!MayLeave()) return false;
         if (!afterReturn && Plugin.Instance.Configuration.FlagTeleportMode == FlagTeleportMode.WaitForTeleport)
         {
             AwaitsTeleport = true;
@@ -253,9 +255,11 @@ internal sealed partial class RideLeg(FlagPost flag, string label, bool alreadyB
             $"Teleporting to {zoneName}",
             async () =>
             {
-                if (await HumanDelay(HumanAction.Teleport, label))
+                if (await HumanDelay(HumanAction.Teleport, label) && MayLeave())
                 {
-                    reached = await TeleportToTerritory(territoryId, flat, $"{label}-teleport", TeleportWatchdogMs);
+                    // Revalidate after preparation, at the cast, on a retry and before an aethernet hop.
+                    reached = await TeleportToTerritory(territoryId, flat, $"{label}-teleport", TeleportWatchdogMs,
+                        mayDepart: MayLeave);
                 }
             });
         if (reached || CancelToken.IsCancellationRequested)

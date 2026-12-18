@@ -24,10 +24,11 @@ internal static class EngagementSettings
     {
         if (Gw.BeginSection(Loc.T(L.Ride.EngagementGroup)))
         {
-            SettingsControls.Note("Train rides wait for a local A rank at 95% HP or below. Warriors open with Tomahawk. S detours stop at the aetheryte.");
+            SettingsControls.Note("Train rides wait for a local A rank at 95% HP or below. Warriors open with Tomahawk. S detours never change maps.");
+            SettingsControls.Note("Before changing maps, Train listens for corrections for 3 seconds. It stays here for off-route links, a conductor warning or two riders warning about the same link.");
             var confirm = configuration.ConfirmSharedSpawns;
             if (SettingsControls.ToggleRow("Check shared spawns on approach",
-                "Follow the conductor immediately. For an unlabelled shared spawn, check for an A rank on approach and hold back if unconfirmed. S warnings always block the approach.",
+                "Follow valid same-map links immediately. Check unlabelled shared spawns on approach and hold back if unconfirmed. Teleport safeguards always apply.",
                 "##strain_confirm_shared", ref confirm))
             {
                 configuration.ConfirmSharedSpawns = confirm;

@@ -1,0 +1,155 @@
+using AutoHuntTrain.Core.Feed;
+using AutoHuntTrain.Core.Marks;
+using AutoHuntTrain.Core.Train;
+using Xunit;
+
+namespace CommunityFollowups.Tests;
+
+public sealed class RideTeleportTests
+{
+    private static readonly DateTime Now = DateTime.UnixEpoch.AddDays(5);
+    private static readonly RideSpeaker Lead = new("Train Lead", 5, 6);
+    private static readonly RideSpeaker One = new("First Rider", 7, 6);
+    private static readonly RideSpeaker Two = new("Second Rider", 7, 6);
+    private static readonly RideSite Pin = new(6, 1192, 42, 0, -866.5f, 368);
+    private static readonly Announcement Plan = new(1, Now, Now, default, ExpansionGroup.Dawntrail,
+        Now, 0, 1187, 0, null, default, "");
+
+    [Fact]
+    public void OnlyChangingMapsRequiresTheWholeCorrectionWindow()
+    {
+        Assert.True(RideTeleport.Ready(1192, 1192, Now, Now));
+        Assert.False(RideTeleport.Ready(1191, 1192, Now, Now));
+        Assert.False(RideTeleport.Ready(1191, 1192, Now, Now.AddMilliseconds(2999)));
+        Assert.True(RideTeleport.Ready(1191, 1192, Now, Now.AddSeconds(3)));
+        Assert.True(RideTeleport.Ready(1191, 1192, Now, Now.AddSeconds(15)));
+        Assert.False(RideTeleport.Ready(0, 1192, Now, Now.AddSeconds(5)));
+        Assert.False(RideTeleport.Ready(1192, 1192, Now, Now.AddMilliseconds(-1)));
+    }
+
+    [Fact]
+    public void AValidSpawnInAnotherExpansionCannotRedirectTheTrain()
+    {
+        Assert.NotNull(RideTeleport.BlockReason(Plan, ExpansionKind.EW, RideStop.FollowA, false));
+        Assert.NotNull(RideTeleport.BlockReason(Plan, null, RideStop.FollowA, false));
+        Assert.NotNull(RideTeleport.BlockReason(Plan, ExpansionKind.DT, RideStop.CrystalOnly, false));
+        Assert.NotNull(RideTeleport.BlockReason(null, ExpansionKind.DT, RideStop.CrystalOnly, false));
+        Assert.NotNull(RideTeleport.BlockReason(null, ExpansionKind.DT, RideStop.Approach, true));
+        Assert.Null(RideTeleport.BlockReason(null, ExpansionKind.DT, RideStop.Approach, false));
+        var doubleRide = Plan with { ListedGroups = ExpansionSet.Shadowbringers };
+        Assert.Null(RideTeleport.BlockReason(doubleRide, ExpansionKind.ShB, RideStop.FollowA, false));
+        Assert.NotNull(RideTeleport.BlockReason(doubleRide, ExpansionKind.EW, RideStop.FollowA, false));
+        var triple = doubleRide with { ListedGroups = ExpansionSet.Shadowbringers | ExpansionSet.Endwalker };
+        foreach (var expansion in new[] { ExpansionKind.DT, ExpansionKind.EW, ExpansionKind.ShB })
+            Assert.Null(RideTeleport.BlockReason(triple, expansion, RideStop.Approach, false));
+        Assert.NotNull(RideTeleport.BlockReason(triple, ExpansionKind.SB, RideStop.FollowA, false));
+    }
+
+    [Theory]
+    [InlineData("Do NOT take that teleport")]
+    [InlineData("Don't click this flag")]
+    [InlineData("Wrong zone!")]
+    [InlineData("Bot check")]
+    [InlineData("Bots only")]
+    [InlineData("Real players stay here")]
+    [InlineData("That was a trap")]
+    [InlineData("Cancel your teleports")]
+    [InlineData("That isn't the next map")]
+    [InlineData("This pin is for auto players")]
+    public void WarningOnOrAfterTheCallCancelsEvenAnExplicitNextMark(string text)
+    {
+        var direct = new RideCalls().Link(Lead, Now, text, Pin);
+        Assert.True(direct.Withdrawn);
+        var calls = new RideCalls();
+        var pin = calls.Link(Lead, Now, "Next Mark", Pin);
+        var copy = calls.Link(Lead, Now.AddMilliseconds(400), "", Pin);
+        Assert.Same(pin, copy);
+        Assert.True(calls.Speak(Lead, Now.AddMilliseconds(2700), text));
+        Assert.Equal(RideStop.Reject, pin.Decide(Pin, RankSignal.A, true, true, true));
+        var corrected = calls.Link(Lead, Now.AddSeconds(3), "Next Mark", Pin with { Zone = 1191 });
+        Assert.False(corrected.Withdrawn);
+    }
+
+    [Theory]
+    [InlineData("The next link is for bots")]
+    [InlineData("Let's trick the bots")]
+    [InlineData("Don't take the next teleport")]
+    [InlineData("Next flag will bait the bots")]
+    [InlineData("Bot check incoming")]
+    public void WarningBeforeTheNextPinConsumesOnlyTheBaitAndItsCopies(string text)
+    {
+        var calls = new RideCalls();
+        var good = calls.Link(Lead, Now, "Next mark", Pin);
+        Assert.True(calls.Speak(Lead, Now.AddSeconds(1), text));
+        Assert.False(good.Withdrawn);
+        var bait = Pin with { Zone = 1191 };
+        Assert.False(calls.Link(One, Now.AddSeconds(1), "", bait).Withdrawn);
+        Assert.True(calls.Link(Lead, Now.AddSeconds(2), "", bait).Withdrawn);
+        Assert.True(calls.Link(Lead, Now.AddSeconds(3), "", bait).Withdrawn);
+        Assert.False(calls.Link(Lead, Now.AddSeconds(4), "", Pin).Withdrawn);
+    }
+
+    [Theory]
+    [InlineData("Hold pulls please")]
+    [InlineData("Please do not pull early")]
+    [InlineData("The train is headed to Living Memory")]
+    [InlineData("Next mark!")]
+    [InlineData("There are lots of bots on this server")]
+    public void NormalDirectionsDoNotBlockABarePin(string text)
+    {
+        var pin = new RideCalls().Link(Lead, Now, text, Pin);
+        Assert.False(pin.Withdrawn);
+        Assert.True(RideSafety.CanTravel(pin.Decide(Pin, RankSignal.None, true, true)));
+        Assert.Null(RideTeleport.BlockReason(Plan, ExpansionKind.DT, RideStop.Approach, false));
+    }
+
+    [Theory]
+    [InlineData("This is not part of the train")]
+    [InlineData("Unrelated link")]
+    [InlineData("Boss FATE up")]
+    [InlineData("B-rank here")]
+    [InlineData("Treasure map here")]
+    public void UnrelatedLinkCannotRideOnTopOfAValidSpawn(string text)
+    {
+        var pin = new RideCalls().Link(Lead, Now, text, Pin);
+        Assert.Equal(RideStop.Reject, pin.Decide(Pin, RankSignal.A, true, true, true));
+    }
+
+    [Fact]
+    public void AWarningDuringTeleportPreparationStillRetractsThePendingDestination()
+    {
+        var calls = new RideCalls();
+        var stop = calls.Link(Lead, Now, "Next Mark", Pin);
+        Assert.True(RideTeleport.Ready(1191, 1192, Now, Now.AddSeconds(3)));
+        Assert.True(RideSafety.CanTravel(stop.Decide(Pin, RankSignal.None, true, true, true)));
+        Assert.True(calls.Speak(Lead, Now.AddSeconds(5), "This flag was for the bots"));
+        Assert.Equal(RideStop.Reject, stop.Decide(Pin, RankSignal.A, true, true, true));
+        Assert.False(calls.Link(Lead, Now.AddSeconds(6), "", Pin with { Zone = 1191 }).Withdrawn);
+    }
+
+    [Fact]
+    public void IndependentLocalWarningsVetoOnlyTheSpecificLink()
+    {
+        var warnings = new TransferWarnings();
+        bool Report(RideSpeaker speaker, string message = "Wrong zone!", uint origin = 1191, int ms = 1500)
+            => warnings.Report(Lead, speaker, 1191, origin, 1192, Now, Now.AddMilliseconds(ms), message);
+        Assert.False(Report(One));
+        Assert.False(Report(One with { Name = "FIRST RIDER" }));
+        Assert.False(Report(Two with { World = 1 }));
+        Assert.False(Report(Two with { Home = 0 }));
+        Assert.False(Report(Lead));
+        Assert.False(Report(Two, "Wrong zone?"));
+        Assert.False(Report(Two, "The next link is for bots"));
+        Assert.False(Report(Two, "Choo choo!"));
+        Assert.False(Report(Two, origin: 1189));
+        Assert.False(Report(Two, ms: -1));
+        Assert.False(Report(Two, ms: 3001));
+        Assert.False(warnings.Disputed);
+        Assert.True(Report(Two, "That link is bait"));
+        Assert.True(warnings.Disputed);
+        Assert.NotNull(RideTeleport.BlockReason(Plan, ExpansionKind.DT, RideStop.FollowA, warnings.Disputed));
+        var next = new RideCalls().Link(Lead, Now.AddSeconds(4), "", Pin);
+        Assert.False(next.Warnings.Disputed);
+        Assert.False(next.Warnings.Report(Lead, One, 1192, 1192, 1192, Now, Now.AddSeconds(1), "Wrong zone!"));
+    }
+}

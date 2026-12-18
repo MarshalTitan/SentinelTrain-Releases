@@ -34,7 +34,7 @@ internal sealed partial class AutoRide
             || ReferenceEquals(next.Review, followedFlag.Review))) return false;
         // A flag can be queued just before the rider dies. Keep the correction window for Return.
         return RideSafety.ReadyToPublish(DateTime.UtcNow - next.PostedAtUtc, false, false)
-            && StillOurs(next) && RideSafety.CanTravel(Inspect(next));
+            && TransferReady(next) && StillOurs(next) && RideSafety.CanTravel(Inspect(next));
     }
 
     private protected override bool NoFurtherFlagsExpected()
@@ -94,6 +94,11 @@ internal sealed partial class AutoRide
         return flag.PostedAtUtc >= (plan.StartIsGuessed ? plan.Order.Linked : plan.EarliestStartAtUtc - PickWindowBeforeStart);
     }
 
+    // The timer runs from chat receipt, including time already spent fighting or
+    // reviewing the speaker. It is shared by Return, self travel and party offers.
+    private static bool TransferReady(in FlagPost flag)
+        => RideTeleport.Ready(Svc.ClientState.TerritoryType, flag.TerritoryId, flag.PostedAtUtc, DateTime.UtcNow);
+
     private RideStop Inspect(in FlagPost flag) => Inspect(flag, out _);
 
     private RideStop Inspect(in FlagPost flag, out ZoneMarkSighting local, uint pinnedA = 0)
@@ -123,11 +128,19 @@ internal sealed partial class AutoRide
             else reports |= RankSignal.A;
         }
         var decision = review.Decide(site, reports, Plugin.Instance.Configuration.ConfirmSharedSpawns, trusted, nextMark);
+        if (!here && decision != RideStop.Reject)
+        {
+            review.TransferBlock = RideTeleport.BlockReason(announcement, ExpansionOf(site.Zone), decision, review.Warnings.Disputed);
+            if (review.TransferBlock != null) return RideStop.Reject;
+            if (trusted && announcement is { } plan)
+                Plugin.Instance.ARanks.PollFaloop(plan, DateTime.UtcNow, CancelToken, activeRide: session.JoinedTrain, pendingOnly: true);
+        }
         // A reset is a travel veto only. Never displace a live actor, initiate Return,
-        // infer an unknown instance, or treat an open window as a positive sighting.
+        // award credit, or treat an open window as a positive sighting. For a remote
+        // unnumbered pin, only unnumbered resets match. Never merge numbered instances.
         if (trusted && !engaging && pinnedA == 0 && local.NameId == 0 && RideSafety.CanTravel(decision)
             && Plugin.Instance.ARanks.RecentlyReset(site, review.NamedA, DateTime.UtcNow)
-            && (site.Instance > 0 || (here && LifestreamIPC.Instance.KnownCurrentInstance() == 0)))
+            && (site.Instance > 0 || !here || LifestreamIPC.Instance.KnownCurrentInstance() == 0))
         {
             if (!review.ResetReported)
                 Diag($"Ride: skipped {TerritoryNames.Of(site.Zone)} pin after recent Faloop resets for all matching A ranks.");
@@ -154,9 +167,10 @@ internal sealed partial class AutoRide
         return legVetoed;
     }
 
-    // This route deliberately never creates a RideLeg or passes a mark position to navigation.
+    // S detours may park at a crystal on this map. Never change Shout zones for one.
     private async Task CheckAtCrystal(FlagPost flag, string label)
     {
+        if (Svc.ClientState.TerritoryType != flag.TerritoryId) return;
         var zone = TerritoryNames.Of(flag.TerritoryId);
         var point = new Vector3(flag.WorldX, 0, flag.WorldZ);
         atDetour = true;
@@ -168,7 +182,8 @@ internal sealed partial class AutoRide
         if (!ZoneAetherytes.TryFindNearest(flag.TerritoryId, point, out var crystal)
             || !StillOurs(flag) || hasPending || conductorEnded
             || !await TravelToPlannedAetheryte(crystal.Id, label, anywhereInZone: false,
-                mayDepart: () => !hasPending && !conductorEnded && StillOurs(flag) && Inspect(flag) != RideStop.Reject)
+                mayDepart: () => Svc.ClientState.TerritoryType == flag.TerritoryId && !hasPending && !conductorEnded
+                    && StillOurs(flag) && Inspect(flag) != RideStop.Reject)
             || CancelToken.IsCancellationRequested || Svc.ClientState.TerritoryType != flag.TerritoryId)
         {
             Diag($"{label}: no confirmed direct landing in {zone}. Waiting for another flag.");
