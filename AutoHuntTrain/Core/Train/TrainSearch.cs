@@ -84,6 +84,31 @@ internal sealed class TrainKillLog
         return true;
     }
 
+    // Faloop reports a reset time, not a live position. A bare pin can be ruled out
+    // only if every known A in this exact world, zone and instance has a fresh reset.
+    internal bool RecentlyReset(RideSite site, uint named, DateTime now, ReadOnlySpan<HuntMark> marks)
+    {
+        if (!site.Valid || kills.Count == 0) return false;
+        var matched = false;
+        foreach (var mark in marks)
+        {
+            if (mark.Rank != HuntMarkRank.A || mark.TerritoryId != site.Zone || mark.NameId == 0
+                || (named != 0 && mark.NameId != named)) continue;
+            var reset = false;
+            foreach (var kill in kills)
+            {
+                if (kill.Source != MapReport.Faloop || kill.Mark != mark.NameId
+                    || kill.World != site.World || kill.Zone != site.Zone || kill.Instance != site.Instance
+                    || kill.Received > now || now - kill.Received > Freshness) continue;
+                reset = true;
+                break;
+            }
+            if (!reset) return false;
+            matched = true;
+        }
+        return matched;
+    }
+
     // Scan the announced route together so the newest relevant kill wins, independent
     // of which expansion qualified the ride or appeared first in the listing.
     internal bool Latest(in Announcement plan, DateTime now, long after, out TrainKill kill,

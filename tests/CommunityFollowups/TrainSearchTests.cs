@@ -23,6 +23,31 @@ public sealed class TrainSearchTests
         => log.Latest(6, ExpansionKind.DT, Newest.Posted, Newest.Posted, Now, after, out result);
 
     [Fact]
+    public void AnUnnamedLivingMemoryPinNeedsBothRecentResetsToVetoTravel()
+    {
+        var site = new RideSite(6, 1192, 42, 0, -866.5f, 368);
+        HuntMark[] marks = [new(1, HuntMarkRank.A, 1192, ExpansionKind.DT),
+            new(2, HuntMarkRank.A, 1192, ExpansionKind.DT), new(3, HuntMarkRank.S, 1192, ExpansionKind.DT),
+            new(4, HuntMarkRank.A, 1187, ExpansionKind.DT)];
+        Assert.False(log.RecentlyReset(site, 0, Now, marks));
+        log.RecordMap(6, 1192, 0, 2, ExpansionKind.DT, Now.AddSeconds(-90), MapReport.Faloop);
+        Assert.True(log.RecentlyReset(site, 2, Now, marks));
+        Assert.False(log.RecentlyReset(site, 1, Now, marks));
+        Assert.False(log.RecentlyReset(site, 0, Now, marks));
+        Assert.False(log.RecentlyReset(site, 2, Now.AddMinutes(-2), marks));
+        Assert.False(log.RecentlyReset(site with { Instance = 1 }, 2, Now, marks));
+        Assert.False(log.RecentlyReset(site with { World = 7 }, 2, Now, marks));
+        Assert.False(log.RecentlyReset(site with { Zone = 1187 }, 2, Now, marks));
+        log.RecordMap(6, 1192, 0, 1, ExpansionKind.DT, Now.AddSeconds(-20), MapReport.Sonar);
+        Assert.False(log.RecentlyReset(site, 0, Now, marks));
+        log.RecordMap(6, 1192, 0, 1, ExpansionKind.DT, Now.AddSeconds(-5), MapReport.Faloop);
+        Assert.True(log.RecentlyReset(site, 0, Now, marks));
+        Assert.False(log.RecentlyReset(site, 0, Now.AddMinutes(3), marks));
+        Assert.False(log.RecentlyReset(site, 0, Now, []));
+        Assert.False(log.RecentlyReset(site, 3, Now, marks));
+    }
+
+    [Fact]
     public void ThreeMinutePostWinsOverTwelveEvenWhenFeedSortedByDeparture()
     {
         foreach (var order in new[] { new[] { Older, Newest }, new[] { Newest, Older } })

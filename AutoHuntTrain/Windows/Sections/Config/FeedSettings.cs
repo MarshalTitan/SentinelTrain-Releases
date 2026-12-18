@@ -47,7 +47,7 @@ internal static class FeedSettings
             }
 
             var guest = configuration.UseFaloopCatchUp;
-            if (SettingsControls.ToggleRow("Catch up with Faloop", "While searching for a conductor, check faloop.app as a guest every 30 seconds for recent A-rank resets. Only the data center is requested. No login needed.", "##sentinel_faloop_catchup", ref guest))
+            if (SettingsControls.ToggleRow("Catch up with Faloop", "Check faloop.app for recent A-rank resets when searching for a conductor and on ride links. Guest checks request the data center at most once every 30 seconds. Travel never waits for a new report on a verified link.", "##sentinel_faloop_catchup", ref guest))
             {
                 configuration.UseFaloopCatchUp = guest;
                 configuration.SaveDebounced();

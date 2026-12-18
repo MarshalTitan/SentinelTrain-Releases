@@ -21,7 +21,7 @@ public sealed class RideRecoveryTests
         Assert.True(ConductorEvidence.CallsNextMark(text));
         Assert.InRange(flag.Distance(HuntMarkRank.A, out var spawn)!.Value, 10f, 16f);
         Assert.Equal(RideStop.Reject, review.Decide(flag, RankSignal.None, true));
-        Assert.Equal(RideStop.AwaitEvidence, review.Decide(flag, RankSignal.None, true, conductor: true));
+        Assert.Equal(RideStop.Approach, review.Decide(flag, RankSignal.None, true, conductor: true));
         Assert.Equal(RideStop.AwaitEvidence, review.Decide(flag, RankSignal.None, true, nextMark: true));
         Assert.Equal(RideStop.FollowA, review.Decide(flag, RankSignal.None, true, true, true));
         var reports = new RideReports();
@@ -51,7 +51,7 @@ public sealed class RideRecoveryTests
         var next = ConductorEvidence.CallsNextMark("Choo Choo! The train is headed to  Heritage Found (8.2, 33.4)");
         Assert.True(next);
         var review = new LinkReview();
-        Assert.Equal(RideStop.AwaitEvidence, review.Decide(site, RankSignal.None, true, true));
+        Assert.Equal(RideStop.Approach, review.Decide(site, RankSignal.None, true, true));
         Assert.Equal(RideStop.FollowA, review.Decide(site, RankSignal.None, true, true, next));
         Assert.Equal(RideStop.CrystalOnly, review.Decide(site, RankSignal.S, true, true, next));
         Assert.Equal(RideStop.Reject, review.Decide(site, RankSignal.Dead, true, true, next));

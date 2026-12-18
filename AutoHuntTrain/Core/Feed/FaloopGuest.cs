@@ -18,6 +18,7 @@ internal sealed class FaloopGuest : IDisposable
         MaxResponseContentBufferSize = 4 * 1024 * 1024,
     };
     private Task<Result>? pending;
+    internal bool HasPending => pending != null;
     private DateTime next;
     private uint requestedWorld;
     private string? token;
@@ -31,10 +32,10 @@ internal sealed class FaloopGuest : IDisposable
     }
 
     // Poll from the framework. An old world result is never applied to a new world.
-    internal bool Poll(in Announcement plan, DateTime now, CancellationToken cancel, out List<FaloopWindow>? rows)
+    internal bool Poll(in Announcement plan, DateTime now, CancellationToken cancel, out List<FaloopWindow>? rows, bool activeRide = false)
     {
         rows = null;
-        if (!plan.IsTrain || plan.World.Id == 0 || cancel.IsCancellationRequested || plan.PastTrainListingAt(now)
+        if (!plan.IsTrain || plan.World.Id == 0 || cancel.IsCancellationRequested || (!activeRide && plan.PastTrainListingAt(now))
             || now - plan.EarliestStartAtUtc < TimeSpan.FromSeconds(30)) return false;
         if (pending is { } work)
         {

@@ -71,6 +71,7 @@ internal sealed class FlagListener : IDisposable
 
     private readonly RideCalls calls = new();
     private readonly Queue<FlagPost> reviewing = new();
+    internal ConductorIdentity RidingConductor { get; set; } = ConductorIdentity.None;
     private readonly FlagPost[] posts = new FlagPost[Capacity];
     private readonly IChatGui.OnHandleableChatMessageDelegate onChatMessage;
     private int start;
@@ -235,11 +236,19 @@ internal sealed class FlagListener : IDisposable
     private void PublishReviewed(IFramework _)
     {
         var now = DateTime.UtcNow;
-        while (reviewing.TryPeek(out var post) && (now - post.PostedAtUtc).TotalSeconds >= RideSafety.ReviewSeconds)
+        // A stranger's pending review must not delay a known conductor. The original
+        // LinkReview stays attached so later corrections can still abort a live leg.
+        var alive = Svc.Objects.LocalPlayer is { IsDead: false };
+        for (var remaining = reviewing.Count; remaining > 0 && reviewing.TryDequeue(out var post); remaining--)
         {
-            reviewing.Dequeue();
             if (post.Review is not { Withdrawn: false } || post.ObservedWorldId != Svc.PlayerState.CurrentWorld.RowId
                 || !Listening(post.ChatType)) continue;
+            if (!RideSafety.ReadyToPublish(now - post.PostedAtUtc,
+                RidingConductor.IsSet && RidingConductor.Matches(post), alive))
+            {
+                reviewing.Enqueue(post);
+                continue;
+            }
             Push(post);
             Posted?.Invoke(post);
         }
@@ -441,6 +450,14 @@ internal sealed class FlagListener : IDisposable
             start = (start + 1) % Capacity;
         }
 
+        // Late joins replay in posting order, even if a trusted link was published first.
+        for (var i = count - 1; i > 0; --i)
+        {
+            var index = (start + i) % Capacity;
+            var previous = (start + i - 1) % Capacity;
+            if (posts[previous].PostedAtUtc <= posts[index].PostedAtUtc) break;
+            (posts[previous], posts[index]) = (posts[index], posts[previous]);
+        }
         version++;
     }
 }

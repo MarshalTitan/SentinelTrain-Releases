@@ -1,9 +1,5 @@
-Sentinel Train 0.1.0.14 checks recent A-rank resets on Faloop for late rides. Before leaving for the advertised start, Train looks for a newer listening map on the same world and announced route. A verified conductor link takes priority.
+Sentinel Train 0.1.0.15 starts travel on a verified conductor’s valid map link, including a plain Living Memory pin with no rank or special wording. The rider no longer waits at the aetheryte for Sonar. Your configured movement delays and teleport choices still apply.
 
-**Settings → Feed → Catch up with Faloop** is on by default. The guest lookup requests the train’s data center at most once every 30 seconds while searching, starting 30 seconds after the earliest listed departure. No account is needed. The Train tab shows the last check under **A-rank reports**. If no recent match is available, Sonar and the listed start still work.
+With **Check shared spawns on approach** enabled, Train checks an unlabelled shared A/S point while travelling. If still uncertain about 70 yalms out, it allows up to four seconds for identification. If the spot stays unconfirmed, Train holds back for the next link. S warnings, withdrawn links and dead marks still override travel. Combat still requires a local live A rank at 95% HP or below.
 
-Train recognizes “The train is headed to…” and similar directions. A verified conductor’s reviewed next-mark call can proceed without waiting for Sonar at a shared spawn. The tolerance for conductor stops is now 40 yalms. Ordinary unverified links keep the eight-yalm limit. S-rank warnings, withdrawals and dead marks still take priority.
-
-Train starts mounting on arrival, takes off before short flag trips where flight is available, and can dismount directly over safe ground. Landing can begin during the wait for a pull. An A rank must still be alive and at or below 95% HP before Train attacks.
-
-**Plugins** offers **Open** and **Settings** when the helper provides both. Sonar opens with `/sonar` and its settings with `/sonarconfig`.
+**Settings → Feed → Catch up with Faloop** also checks recent resets in the background on announced rides, at most once every 30 seconds. A recent reset can rule out a named mark. An unnamed pin needs recent resets for every known A rank on that map in the same world and instance. An open timer alone cannot identify a live mark. A verified link can proceed even when Faloop is unavailable.

@@ -31,11 +31,69 @@ public sealed class RideSafetyTests
     }
 
     [Fact]
+    public void AnIdentifiedMarkDoesNotInterruptThePathAtTheBoundary()
+    {
+        var checks = 0;
+        var approach = new SharedApproach(() => { ++checks; return RideStop.FollowA; });
+        Assert.False(approach.ShouldHold(false));
+        Assert.Equal(0, checks);
+        Assert.False(approach.ShouldHold(true));
+        Assert.True(approach.Confirmed);
+        Assert.False(approach.ShouldHold(true));
+        Assert.Equal(1, checks);
+    }
+
+    [Fact]
+    public void OnlyFullAConfirmationCanClearTheBoundary()
+    {
+        foreach (var stop in new[] { RideStop.Approach, RideStop.AwaitEvidence, RideStop.CrystalOnly, RideStop.Reject })
+        {
+            var decision = stop;
+            var approach = new SharedApproach(() => decision);
+            Assert.True(approach.ShouldHold(true));
+            Assert.False(approach.Confirmed);
+        }
+    }
+
+    [Fact]
+    public void OnlyLiveVerifiedRidersCanSkipTheReviewDelay()
+    {
+        Assert.True(RideSafety.ReadyToPublish(TimeSpan.Zero, true, true));
+        Assert.False(RideSafety.ReadyToPublish(TimeSpan.Zero, false, true));
+        Assert.False(RideSafety.ReadyToPublish(TimeSpan.FromSeconds(2.99), true, false));
+        Assert.False(RideSafety.ReadyToPublish(TimeSpan.FromSeconds(-1), true, true));
+        Assert.True(RideSafety.ReadyToPublish(TimeSpan.FromSeconds(3), false, false));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("Living Memory (4.2, 28.9)")]
+    [InlineData("Onwards!")]
+    public void LivingMemoryBarePinStartsTravelBeforeSonarAndKeepsInFlightVetoes(string text)
+    {
+        var point = new RideSite(6, 1192, 42, 0, -866.5f, 368);
+        var calls = new RideCalls();
+        var review = calls.Link(Lead, Now, text, point);
+        Assert.False(RideSafety.CanTravel(review.Decide(point, RankSignal.None, true)));
+        var depart = review.Decide(point, RankSignal.None, true, conductor: true);
+        Assert.Equal(RideStop.Approach, depart);
+        Assert.True(RideSafety.CanTravel(depart));
+        Assert.Equal(RideStop.FollowA, review.Decide(point, RankSignal.A, true, true));
+        calls.Speak(Lead, Now.AddSeconds(5), "S rank here");
+        Assert.False(RideSafety.CanTravel(review.Decide(point, RankSignal.A, true, true)));
+        Assert.False(RideSafety.CanTravel(review.Decide(point, RankSignal.None, false, true)));
+        var next = calls.Link(Lead, Now.AddSeconds(35), text, point);
+        Assert.True(RideSafety.CanTravel(next.Decide(point, RankSignal.None, true, true)));
+        calls.Speak(Lead, Now.AddSeconds(36), "wrong link");
+        Assert.Equal(RideStop.Reject, next.Decide(point, RankSignal.A, true, true));
+    }
+
+    [Fact]
     public void FinalCallDuringArrivalConfirmsTheTempestAndStillAllowsFarewell()
     {
         var calls = new RideCalls();
         var stop = calls.Link(Lead, Now, "", Tempest);
-        Assert.Equal(RideStop.AwaitEvidence, stop.Decide(Tempest, RankSignal.None, true, conductor: true));
+        Assert.Equal(RideStop.Approach, stop.Decide(Tempest, RankSignal.None, true, conductor: true));
         const string message = "This is the last mark of this train!! Thanks for riding!";
         Assert.False(calls.Speak(Lead, Now.AddMilliseconds(14685), message));
         Assert.Equal("thanks for", TrainEndPhrases.Find(message));
@@ -43,7 +101,7 @@ public sealed class RideSafetyTests
         Assert.Equal(RankSignal.None, stop.Signal);
         Assert.Equal(RideStop.Reject, stop.Decide(Tempest, RankSignal.Dead, true, conductor: true));
         var next = calls.Link(Lead, Now.AddSeconds(18), "", Tempest);
-        Assert.Equal(RideStop.AwaitEvidence, next.Decide(Tempest, RankSignal.None, true, conductor: true));
+        Assert.Equal(RideStop.Approach, next.Decide(Tempest, RankSignal.None, true, conductor: true));
     }
 
     [Fact]
@@ -51,7 +109,7 @@ public sealed class RideSafetyTests
     {
         var stop = new LinkReview();
         var reports = new RideReports();
-        Assert.Equal(RideStop.AwaitEvidence, stop.Decide(Tempest, reports.Near(Tempest, Now, true), true, true));
+        Assert.Equal(RideStop.Approach, stop.Decide(Tempest, reports.Near(Tempest, Now, true), true, true));
         var later = Now.AddSeconds(36);
         reports.Add(Tempest with { X = -289, Z = -559 }, HuntMarkRank.A, false, later);
         Assert.Equal(RideStop.FollowA, stop.Decide(Tempest, reports.Near(Tempest, later, true), true, true));
@@ -68,12 +126,16 @@ public sealed class RideSafetyTests
     [InlineData("Gather at the last mark")]
     [InlineData("Final mark! Already killed")]
     [InlineData("Last zone!")]
+    [InlineData("Next mark already dead")]
+    [InlineData("Do not go to this flag")]
+    [InlineData("Skip this mark")]
+    [InlineData("Test link")]
     public void FarewellsAndChatterDoNotAuthorizeTravel(string message)
     {
         var calls = new RideCalls();
         var stop = calls.Link(Lead, Now, message, Shared);
         calls.Speak(Lead, Now.AddSeconds(15), message);
-        Assert.Equal(RideStop.AwaitEvidence, stop.Decide(Shared, RankSignal.None, true, true));
+        Assert.False(RideSafety.CanTravel(stop.Decide(Shared, RankSignal.None, true, true)));
     }
 
     [Fact]
@@ -171,6 +233,7 @@ public sealed class RideSafetyTests
                 if ((bits & 12) == 12)
                 {
                     Assert.Equal(RideStop.AwaitEvidence, Decide(site));
+                    Assert.Equal(RideStop.Approach, RideSafety.Classify(site, RankSignal.None, RankSignal.None, true, conductor: true));
                     shared++;
                 }
             }
@@ -233,6 +296,8 @@ public sealed class RideSafetyTests
     [InlineData("we are trying to bait or trick the bots")]
     [InlineData("ignore that link")]
     [InlineData("wrong coords")]
+    [InlineData("don't go there")]
+    [InlineData("skip this flag")]
     [InlineData("do not follow")]
     public void CorrectionsReachBufferedAndInFlightCopiesOnlyFromSameSpeaker(string message)
     {

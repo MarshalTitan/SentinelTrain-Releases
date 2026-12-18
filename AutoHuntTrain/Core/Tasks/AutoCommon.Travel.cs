@@ -55,7 +55,7 @@ public abstract partial class AutoCommon
 
     private enum ZoneTravelResult { Arrived, Failed, LeftZone }
 
-    private enum LegOutcome { EndedShort, Stalled, Faulted, MountFailed, Remount, FalseStart }
+    private enum LegOutcome { EndedShort, Stalled, Faulted, MountFailed, Remount, FalseStart, IdentifyMark }
 
     private enum TeleportPurpose { Shortcut, Recovery, OffMesh }
 
@@ -174,6 +174,10 @@ public abstract partial class AutoCommon
                 return ZoneTravelResult.LeftZone;
             }
 
+            // Includes short trips that begin inside the identification radius.
+            if (this is RideLeg train && (train.HoldForIdentification(target) || train.HoldForIdentification(destination))
+                && !await train.IdentifySharedStop()) return ZoneTravelResult.Failed;
+
             if (Arrived(target, destination, arriveWithin))
             {
                 Diag($"Travel: arrived in {zoneName}, {DistanceTo(destination):F1}m from the spot ({ConditionTag()})");
@@ -210,7 +214,8 @@ public abstract partial class AutoCommon
             }
 
             var outcome = await RunTravelLeg(plan, target, arriveWithin, mountingAllowed, (int)remainingMs, scope, zoneName);
-            if (outcome == LegOutcome.Remount || CancelToken.IsCancellationRequested || Arrived(target, destination, arriveWithin))
+            if (outcome is LegOutcome.Remount or LegOutcome.IdentifyMark
+                || CancelToken.IsCancellationRequested || Arrived(target, destination, arriveWithin))
             {
                 continue;
             }
@@ -267,10 +272,16 @@ public abstract partial class AutoCommon
         var canRemount = mountingAllowed && !ride;
         var label = ride ? $"Riding to the spot in {zoneName}" : $"Walking to the spot in {zoneName}";
         var remount = false;
+        var identify = false;
 
         bool StopCondition()
         {
             Status = label;
+            if (this is RideLeg train && train.HoldForIdentification(target))
+            {
+                identify = true;
+                return true;
+            }
             if (WithinReach(target, arriveWithin))
             {
                 return true;
@@ -313,6 +324,7 @@ public abstract partial class AutoCommon
             movement = movement.WithOptions(movement.Movement | MovementOptions.TakeOffFirst);
         var operation = new MoveOp(move => move.MoveInZone(plan.Target, movement, StopCondition));
         var completed = await RunCancellable(operation, watchdogMs, scope, AbortIfStalled);
+        if (identify) return LegOutcome.IdentifyMark;
         if (remount)
         {
             Diag($"{scope}: free to mount with {DistanceTo(target):F0}m to go; stopping to mount");

@@ -5,6 +5,14 @@ Sentinel Train is an independent Dalamud API 15 hunt-train plugin maintained by 
 Based on Auto Hunt Train by XeldarAlz  
 https://gitlab.com/grindless/ffxiv-autohunttrain
 
+## Conductor links · 0.1.0.15
+
+Sentinel Train 0.1.0.15 starts travel on a verified conductor’s valid map link, including a plain Living Memory pin with no rank or special wording. The rider no longer waits at the aetheryte for Sonar. Your configured movement delays and teleport choices still apply.
+
+With **Check shared spawns on approach** enabled, Train checks an unlabelled shared A/S point while travelling. If still uncertain about 70 yalms out, it allows up to four seconds for identification. If the spot stays unconfirmed, Train holds back for the next link. S warnings, withdrawn links and dead marks still override travel. Combat still requires a local live A rank at 95% HP or below.
+
+**Settings → Feed → Catch up with Faloop** also checks recent resets in the background on announced rides, at most once every 30 seconds. A recent reset can rule out a named mark. An unnamed pin needs recent resets for every known A rank on that map in the same world and instance. An open timer alone cannot identify a live mark. A verified link can proceed even when Faloop is unavailable.
+
 ## Late joins and travel · 0.1.0.14
 
 Sentinel Train 0.1.0.14 checks recent A-rank resets on Faloop for late rides. Before leaving for the advertised start, Train looks for a newer listening map on the same world and announced route. A verified conductor link takes priority.
@@ -17,7 +25,7 @@ Train starts mounting on arrival, takes off before short flag trips where flight
 
 **Plugins** offers **Open** and **Settings** when the helper provides both. Sonar opens with `/sonar` and its settings with `/sonarconfig`.
 
-Faloop resets are map hints. Train matches the reset time to the active listing, ignores reports older than four minutes and stops checking once it joins the conductor. The request uses an in-memory guest session. World and mark matching run locally. A recent report in the zone where a rider heard an explicit train direction can help identify the speaker. A report by itself cannot supply a flag, select a combat target, confirm personal credit or trigger Return.
+Faloop resets are map hints. Train matches the reset time to the active listing, ignores reports older than four minutes and checks for recent resets in the background on conductor links. The request uses an in-memory guest session. World and mark matching run locally. A recent report in the zone where a rider heard an explicit train direction can help identify the speaker. A report by itself cannot supply a flag, select a combat target, confirm personal credit or trigger Return.
 
 ## Combined trains and auto-join · 0.1.0.13
 
@@ -29,7 +37,7 @@ Ul'dah standby now checks the aetheryte on the map and yields to the next queued
 
 ## Final stops and Sonar setup · 0.1.0.12
 
-Sentinel Train 0.1.0.12 fixes a missed final stop at the Ondo Cups in the Tempest. Train measures aetheryte arrivals horizontally and keeps checking uncertain stops for up to 45 seconds after a successful landing. A matching Sonar Echo sighting can confirm the stop during that wait.
+Sentinel Train 0.1.0.12 fixes a missed final stop at the Ondo Cups in the Tempest. Train measures aetheryte arrivals horizontally. The earlier 45-second wait at a crystal was replaced by an on-approach check in 0.1.0.15.
 
 An identified conductor can announce **Last mark** or **Final mark** on a link or within 45 seconds of their latest link. A thank-you can still start the normal end-of-train countdown. S-rank warnings, withdrawals, dead marks and map checks still take priority.
 
@@ -43,7 +51,7 @@ A knockout stops combat and movement. Train accepts Raise whether solo or in a p
 
 Open **A-rank death reports** in `/strain` to see local deaths observed during a ride and regional Sonar reports. For regional deaths open `/sonarconfig` → **Hunts → Chat Reports Configuration**, enable **Show reports in game chat** and **Show death reports**, and select **Echo**. Region controls coverage separately.
 
-A known conductor’s explicit **Next Mark** direction counts as an A call at a shared spawn. A plain link still uses **Confirm A ranks at shared spawns**. An unrecognized sender needs independent evidence. An explicit next-mark call with a matching live A or recent Sonar Echo A sighting can now qualify. Ordinary unverified links retain the eight-yalm limit. A nearby S or death warning takes priority.
+A known conductor’s explicit **Next Mark** direction counts as an A call at a shared spawn. Plain links now use **Check shared spawns on approach**. An unrecognized sender needs independent evidence. An explicit next-mark call with a matching live A or recent Sonar Echo A sighting can now qualify. Ordinary unverified links retain the eight-yalm limit. A nearby S or death warning takes priority.
 
 A Raise during combat resumes only the original eligible actor. A disappearing actor, a timeout or a link alone cannot establish death. After a confirmed kill, Train reserves two seconds for rewards and gives a pending Raise priority. Once a reviewed next flag is ready it can Return and teleport itself after loading. At a confirmed end it gives Raise five seconds. Without a link or end signal, the ride's quiet limit bounds the wait after death. **Stop** cancels recovery. An unconfirmed death may need manual recovery.
 
@@ -84,8 +92,8 @@ Only reports received while the plugin is running are available. The regional re
 **Train → A and S rank spawn locations** lists the bundled Hunt Helper points for 47 zones. The list shows possible spawn sites. A listed coordinate does not establish that a particular enemy is alive. The rider compares the original map payload in world X/Z against the nearest point for each rank using an eight-yalm radius.
 
 - A manual or announced conductor must match both name and home world. An announcement without a home world assumes the train world. For a visitor, set the correct `First Last@World` manually. An unnamed train needs a separate instruction plus a valid stop or two distinct plausible stops from the same player. Repeats, changes to the instance number alone and a name in the first link are insufficient.
-- Flags wait three seconds for corrections. English warnings from the same speaker such as “wrong link” and “ignore the next link” can withdraw a post or skip the next one. These checks cannot verify someone's intent. Unmatched party teleports require manual review. Queued stops expire after two minutes unless you set a longer late-join window.
-- S detours use a direct attuned aetheryte only. The ride listens for the conductor's next link there. A shared point with no A evidence also waits at the crystal by default. A confirmed A call, a local A sighting or a matching Sonar report can resolve the stop. After 45 seconds without confirmation the rider waits for a new link. **Settings → Ride → Confirm A ranks at shared spawns** controls how unlabelled flags are handled. Turning it off allows approaches to unverified shared sites.
+- A verified conductor’s flags can start travel on the next update. Other speakers and knockout recovery retain the three-second correction window. English warnings from the same speaker such as “wrong link” and “ignore the next link” can withdraw a post or skip the next one. These checks cannot verify someone's intent. Unmatched party teleports require manual review. Queued stops expire after two minutes unless you set a longer late-join window.
+- S detours use a direct attuned aetheryte only. The ride listens for the conductor's next link there. With **Settings → Ride → Check shared spawns on approach** enabled, an unlabelled shared point is checked on the way. An A call, a local A sighting or a matching Sonar report can confirm it. After four seconds near an unresolved pin the rider waits for a new link. Turning this off allows unconfirmed shared stops. Explicit S warnings still override the trip.
 - For optional corroboration, enable A and S hunt reports and death messages in Sonar with in-game chat output set to Echo. Only matching world, territory, map, instance and nearby coordinates received within 90 seconds are used. Sonar does not give the original observation time in chat. Death reports veto a stop. The external feed cannot start a ride or grant credit.
 - Train combat requires the local A to be alive and at or below 95% HP. The pull timer gives up, even with the old wait setting off. Warrior and Marauder request one Tomahawk per target and use BossMod for dodging. Enable the rotation-after-tag option for a full rotation afterward. Other jobs keep their selected combat mode. Only run one controller. Independent plugins can still move or attack on their own.
 - **Settings → Ride → When the ride ends → Return to Ul'dah and wait** remains optional. Another eligible auto-join takes priority. Manual Stop does not trigger standby.
@@ -112,7 +120,7 @@ On arrival the rider prioritizes the sighted mark over incidental aggro. It chec
 
 The fork has its own settings, commands, icon and combat preset, a Sentinel Modern theme, and optional Hub health and diagnostics. The Train page lists recent regional A-rank death notifications delivered by Sonar, including during a ride. The timestamp records when the client received a report. The in-game chat notification supplies neither a server kill time nor proof of a particular train’s progress.
 
-The task scheduler and movement adapter are independently implemented. Travel uses vnavmesh, Lifestream and the existing train controller. BossMod or a compatible fork provides combat, HuntAlerts supplies train announcements, and Sonar provides regional chat reports. Faloop supplies optional guest catch-up data. Run a single hunt controller at a time.
+The task scheduler and movement adapter are independently implemented. Travel uses vnavmesh, Lifestream and the existing train controller. BossMod or a compatible fork provides combat, HuntAlerts supplies train announcements, and Sonar provides regional chat reports. Faloop supplies optional guest catch-up and recent reset data. Run a single hunt controller at a time.
 
 The complete corresponding release source and build instructions accompany published builds. The original baseline is available at [GitLab commit d1cc04c](https://gitlab.com/grindless/ffxiv-autohunttrain/-/commit/d1cc04ccbd7e3233443e26695e079d3b7eeb7551). See [license](LICENSE.md), [attribution](NOTICE), [naming policy](TRADEMARK.md) and [third-party notices](THIRD-PARTY-NOTICES.md).
 

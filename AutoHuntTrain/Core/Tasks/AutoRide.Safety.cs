@@ -32,7 +32,9 @@ internal sealed partial class AutoRide
         var next = hasPending ? pending : heldFlag;
         if (followingFlag && (next.PostedAtUtc <= followedFlag.PostedAtUtc || next.Repeats(followedFlag)
             || ReferenceEquals(next.Review, followedFlag.Review))) return false;
-        return StillOurs(next) && Inspect(next) is RideStop.FollowA or RideStop.AwaitEvidence;
+        // A flag can be queued just before the rider dies. Keep the correction window for Return.
+        return RideSafety.ReadyToPublish(DateTime.UtcNow - next.PostedAtUtc, false, false)
+            && StillOurs(next) && RideSafety.CanTravel(Inspect(next));
     }
 
     private protected override bool NoFurtherFlagsExpected()
@@ -120,7 +122,19 @@ internal sealed partial class AutoRide
             else if (review.NamedA != 0 && review.NamedA != local.NameId) return RideStop.Reject;
             else reports |= RankSignal.A;
         }
-        return review.Decide(site, reports, Plugin.Instance.Configuration.ConfirmSharedSpawns, trusted, nextMark);
+        var decision = review.Decide(site, reports, Plugin.Instance.Configuration.ConfirmSharedSpawns, trusted, nextMark);
+        // A reset is a travel veto only. Never displace a live actor, initiate Return,
+        // infer an unknown instance, or treat an open window as a positive sighting.
+        if (trusted && !engaging && pinnedA == 0 && local.NameId == 0 && RideSafety.CanTravel(decision)
+            && Plugin.Instance.ARanks.RecentlyReset(site, review.NamedA, DateTime.UtcNow)
+            && (site.Instance > 0 || (here && LifestreamIPC.Instance.KnownCurrentInstance() == 0)))
+        {
+            if (!review.ResetReported)
+                Diag($"Ride: skipped {TerritoryNames.Of(site.Zone)} pin after recent Faloop resets for all matching A ranks.");
+            review.ResetReported = true;
+            return RideStop.Reject;
+        }
+        return decision;
     }
 
     private bool StillOurs(in FlagPost flag)
@@ -134,22 +148,23 @@ internal sealed partial class AutoRide
         var now = Environment.TickCount64;
         if (now < nextLegCheck) return false;
         nextLegCheck = now + MarkHealthSampleMs;
-        if (!StillOurs(legFlag) || Inspect(legFlag) != RideStop.FollowA) legVetoed = true;
+        if (announcement is { } plan && session.JoinedTrain)
+            Plugin.Instance.ARanks.PollFaloop(plan, DateTime.UtcNow, CancelToken, activeRide: true, pendingOnly: true);
+        if (!StillOurs(legFlag) || !RideSafety.CanTravel(Inspect(legFlag))) legVetoed = true;
         return legVetoed;
     }
 
     // This route deliberately never creates a RideLeg or passes a mark position to navigation.
-    private async Task<bool> CheckAtCrystal(FlagPost flag, RideStop decision, string label)
+    private async Task CheckAtCrystal(FlagPost flag, string label)
     {
         var zone = TerritoryNames.Of(flag.TerritoryId);
         var point = new Vector3(flag.WorldX, 0, flag.WorldZ);
-        var detour = decision == RideStop.CrystalOnly;
         atDetour = true;
         holdStatus = "Holding for the next verified train link";
         progress.ClearFlag();
         offeredTerritoryId = 0;
         progress.SetRidePhase(RidePhase.Travelling);
-        Diag($"{label}: {zone} {(detour ? "S detour" : "shared spawn without A confirmation")}. Only a direct aetheryte is allowed.");
+        Diag($"{label}: {zone} S detour. Only a direct aetheryte is allowed.");
         if (!ZoneAetherytes.TryFindNearest(flag.TerritoryId, point, out var crystal)
             || !StillOurs(flag) || hasPending || conductorEnded
             || !await TravelToPlannedAetheryte(crystal.Id, label, anywhereInZone: false,
@@ -157,57 +172,33 @@ internal sealed partial class AutoRide
             || CancelToken.IsCancellationRequested || Svc.ClientState.TerritoryType != flag.TerritoryId)
         {
             Diag($"{label}: no confirmed direct landing in {zone}. Waiting for another flag.");
-            return false;
+            return;
         }
-        if (!StillOurs(flag) || hasPending || conductorEnded) return false;
+        if (!StillOurs(flag) || hasPending || conductorEnded) return;
         if (flag.NamesInstance && (!await SwitchToInstance(flag.Instance, label,
                 () => !hasPending && !conductorEnded && StillOurs(flag) && Inspect(flag) != RideStop.Reject)
-            || !RideSafety.InstanceMatches(flag.Instance, LifestreamIPC.Instance.CurrentInstance()))) return false;
+            || !RideSafety.InstanceMatches(flag.Instance, LifestreamIPC.Instance.CurrentInstance()))) return;
         bool CurrentStop() => !CancelToken.IsCancellationRequested && !hasPending && !conductorEnded
             && Svc.ClientState.TerritoryType == flag.TerritoryId && StillOurs(flag)
             && (!flag.NamesInstance || RideSafety.InstanceMatches(flag.Instance, LifestreamIPC.Instance.CurrentInstance()));
-        // A direct teleport has succeeded. An ambiguous flag can be confirmed while the
-        // map is loading, independently of whether the crystal marker is exact.
-        if (!CurrentStop()) return false;
+        if (!CurrentStop()) return;
         await MountOnArrival(flag.TerritoryId, flag.ObservedWorldId, () => !CurrentStop());
-        if (!CurrentStop()) return false;
+        if (!CurrentStop()) return;
         progress.SetRidePhase(RidePhase.WaitingForFlag);
-        if (!detour)
-        {
-            // A report can arrive while changing maps. A later conductor link always takes priority.
-            Status = $"Waiting for A-rank confirmation in {zone}";
-            var until = Environment.TickCount64 + RideSafety.EvidenceSeconds * 1_000;
-            while (CurrentStop() && Environment.TickCount64 < until)
-            {
-                decision = Inspect(flag);
-                if (decision == RideStop.FollowA)
-                {
-                    Diag($"{label}: A-rank stop confirmed in {zone}. Resuming the conductor's flag.");
-                    return true;
-                }
-                if (decision != RideStop.AwaitEvidence) break;
-                await NextFrame(WaitPollFrames);
-            }
-            if (decision == RideStop.AwaitEvidence && CurrentStop())
-                Diag($"{label}: no A-rank confirmation within {RideSafety.EvidenceSeconds}s in {zone}. Waiting for a new link.");
-        }
-        if (decision == RideStop.CrystalOnly && CurrentStop())
-        {
-            if (!await WaitUntilTimed(() => !CurrentStop() || AtAetheryteMarker(crystal.Position), 10_000, label)
-                || !CurrentStop()) return false;
-            holdStatus = $"S detour · waiting at {crystal.Name} for the next train link";
-            Diag($"{label}: S detour in {zone}. Staying at {crystal.Name} for the next link.");
-            CountFlag(flag);
-        }
-        return false;
+        if (!await WaitUntilTimed(() => !CurrentStop() || AtAetheryteMarker(crystal.Position), 10_000, label)
+            || !CurrentStop()) return;
+        holdStatus = $"S detour · waiting at {crystal.Name} for the next train link";
+        Diag($"{label}: S detour in {zone}. Staying at {crystal.Name} for the next link.");
+        CountFlag(flag);
     }
 
     private async Task HandleFlag(FlagPost flag)
     {
         var decision = Inspect(flag);
         if (decision == RideStop.Reject || !StillOurs(flag)) return;
-        if (decision != RideStop.FollowA && !await CheckAtCrystal(flag, decision, "ride-crystal"))
+        if (!RideSafety.CanTravel(decision))
         {
+            if (decision == RideStop.CrystalOnly) await CheckAtCrystal(flag, "ride-crystal");
             if (!CancelToken.IsCancellationRequested)
             {
                 if (!hasPending || !RideSafety.IsInstanceCorrection(flag.Review, flag.Instance, pending.Review, pending.Instance))
@@ -217,11 +208,15 @@ internal sealed partial class AutoRide
             return;
         }
         if (CancelToken.IsCancellationRequested || hasPending || !FreshForDeparture(flag) || !StillOurs(flag)
-            || Inspect(flag) != RideStop.FollowA)
+            || !RideSafety.CanTravel(Inspect(flag)))
         {
             if (!CancelToken.IsCancellationRequested) BeginWaiting();
             return;
         }
+        // Fire the guest check without waiting for network I/O. StopLeg consumes the
+        // result while travelling. The same 30-second throttle covers catch-up and rides.
+        if (announcement is { } plan && session.JoinedTrain)
+            Plugin.Instance.ARanks.PollFaloop(plan, DateTime.UtcNow, CancelToken, activeRide: true);
         atDetour = false;
         legVetoed = false;
         nextLegCheck = 0;

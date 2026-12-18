@@ -27,17 +27,21 @@ internal sealed class ARankMonitor : IDisposable
     internal string GuestStatus => Plugin.Instance.Configuration.UseFaloopCatchUp
         ? guest.Status + windowStatus : "Faloop catch-up is off.";
 
-    internal bool PollFaloop(in Announcement plan, DateTime now, CancellationToken cancel)
+    internal bool RecentlyReset(RideSite site, uint named, DateTime now)
+        => Plugin.Instance.Configuration.UseFaloopCatchUp && kills.RecentlyReset(site, named, now, HuntMarkRegistry.Marks);
+
+    internal bool PollFaloop(in Announcement plan, DateTime now, CancellationToken cancel,
+        bool activeRide = false, bool pendingOnly = false)
     {
-        if (!Plugin.Instance.Configuration.UseFaloopCatchUp) return false;
-        var waiting = guest.Poll(plan, now, cancel, out var rows);
+        if (!Plugin.Instance.Configuration.UseFaloopCatchUp || (pendingOnly && !guest.HasPending)) return false;
+        var waiting = guest.Poll(plan, now, cancel, out var rows, activeRide);
         if (waiting) windowStatus = null;
         if (rows == null) return waiting;
         try
         {
             englishMarks ??= IndexEnglishMarks();
             if (FaloopWindows.Import(rows, englishMarks, plan, kills)) ++SightingVersion;
-            windowStatus = " No recent matching A-rank reset.";
+            windowStatus = activeRide ? " Checking shared stops against recent resets." : " No recent matching A-rank reset.";
             if (kills.Latest(plan, now, 0, out var latest, sonar: false) && latest.Source == MapReport.Faloop)
                 windowStatus = $" {HuntMarkRegistry.NameOf(latest.Mark)} · {TerritoryNames.Of(latest.Zone)} · {latest.Received:HH:mm:ss} UTC.";
         }

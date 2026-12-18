@@ -3,7 +3,7 @@ using System.Text.RegularExpressions;
 
 namespace AutoHuntTrain.Core.Train;
 
-internal enum RideStop { Reject, AwaitEvidence, CrystalOnly, FollowA }
+internal enum RideStop { Reject, AwaitEvidence, CrystalOnly, Approach, FollowA }
 
 [Flags]
 internal enum RankSignal { None = 0, A = 1, S = 2, Dead = 4 }
@@ -25,6 +25,16 @@ internal static class RideSafety
     internal const float StopRadius = 40f;
     internal const int ReviewSeconds = 3;
     internal const int EvidenceSeconds = 45;
+    internal const float VerifyDistance = 70f;
+    internal const int VerifyMs = 4_000;
+
+    // Approach authorizes travel only to the identification radius. It never authorizes
+    // a landing, a target, a pull, or kill credit.
+    internal static bool CanTravel(RideStop decision) => decision is RideStop.Approach or RideStop.FollowA;
+
+    internal static bool ReadyToPublish(TimeSpan age, bool activeConductor, bool alive)
+        => age >= TimeSpan.Zero && ((activeConductor && alive) || age.TotalSeconds >= ReviewSeconds);
+
     // Preserve an explicitly longer late-join window. A short or disabled replay window
     // must not drop a freshly posted live flag during review or a fight.
     internal static bool CanDepart(DateTime posted, DateTime now, int lateJoinSeconds)
@@ -47,10 +57,10 @@ internal static class RideSafety
         if ((signal & RankSignal.S) != 0) return s ? RideStop.CrystalOnly : RideStop.Reject;
         if ((signal & RankSignal.A) != 0) return a ? RideStop.FollowA : RideStop.Reject;
         if (!a) return RideStop.CrystalOnly;
-        // A mark direction is trusted only after the speaker is independently
-        // identified. Plain links at a shared point still need A evidence in strict mode.
-        if (conductor && nextMark) return RideStop.FollowA;
-        return s && strict ? RideStop.AwaitEvidence : RideStop.FollowA;
+        if (!s || !strict || (conductor && nextMark)) return RideStop.FollowA;
+        // A bare pin is enough to leave with a verified conductor. Check the shared
+        // spawn in local sight range instead of waiting at the crystal for a report.
+        return conductor ? RideStop.Approach : RideStop.AwaitEvidence;
     }
 
     internal static bool InstanceMatches(int requested, int actual)
@@ -64,6 +74,20 @@ internal static class RideSafety
 
     internal static bool MayEngage(HuntMarkRank rank, uint hp, uint maxHp)
         => rank == HuntMarkRank.A && maxHp > 0 && hp > 0 && hp * 100UL <= maxHp * 95UL;
+}
+
+// Sample the rank at the boundary once. A corroborated pin stays on the current
+// flight path. The ride's ordinary S, death and withdrawal checks continue independently.
+internal sealed class SharedApproach(Func<RideStop> inspect)
+{
+    internal bool Confirmed { get; private set; }
+
+    internal bool ShouldHold(bool inRange)
+    {
+        if (Confirmed || !inRange) return false;
+        Confirmed = inspect() == RideStop.FollowA;
+        return !Confirmed;
+    }
 }
 
 // Chat provides the receipt time only. A report can corroborate or veto a conductor's stop,
@@ -126,6 +150,8 @@ internal sealed class LinkReview
 {
     internal bool Withdrawn;
     internal bool FinalMark;
+    internal bool ResetReported;
+    internal bool ChatterOrStaging;
     internal RankSignal Signal;
     internal bool CrystalOnly { get; private set; }
     internal uint NamedA;
@@ -143,6 +169,7 @@ internal sealed class LinkReview
         if ((reports & RankSignal.Dead) != 0) deadInstances |= 1 << site.Instance;
         if (KnownDead(site.Instance)) return RideStop.Reject;
         var result = RideSafety.Classify(site, Signal, reports, strict, conductor, nextMark || (conductor && FinalMark));
+        if (ChatterOrStaging && result != RideStop.CrystalOnly) return RideStop.Reject;
         if (result == RideStop.CrystalOnly) CrystalOnly = true;
         // Keep an S detour pinned through report expiry and changes of instance.
         return CrystalOnly && result != RideStop.Reject ? RideStop.CrystalOnly : result;
@@ -152,8 +179,9 @@ internal sealed class LinkReview
 internal sealed class RideCalls
 {
     private static readonly Regex Next = Pattern(@"\b(?:ignore|skip|disregard|do not follow|don['’]?t follow)\s+(?:the\s+)?next\b");
-    private static readonly Regex Withdraw = Pattern(@"\b(?:ignore|disregard|bait(?:ing|ed)?|trick(?:ing|ed)?|troll(?:ing)?|fake|decoy|mislink(?:ed)?|misflag(?:ged)?|wrong (?:one|spot|map|link|flag|coords?|coordinates)|scratch that|do not follow|don['’]?t follow)\b");
-    private static readonly Regex SCall = Pattern(@"\b(?:s[ -]?ranks?|rank[ -]?s|s (?:detour|up|spawn)|detour|ss[ -]?rank)\b|(?:^|\s)s(?:$|\s|:)");
+    private static readonly Regex Withdraw = Pattern(@"\b(?:ignore|disregard|bait(?:ing|ed)?|trick(?:ing|ed)?|troll(?:ing)?|fake|decoy|mislink(?:ed)?|misflag(?:ged)?|wrong (?:one|spot|map|link|flag|coords?|coordinates)|scratch that|(?:do not|don['’]?t) (?:follow|go|tp|teleport|travel)|skip(?:ping)?\s+(?:this|that|the|next))\b");
+    private static readonly Regex NonDestination = Pattern(@"\b(?:not (?:the |our )?(?:last|next|final) mark|(?:that|it) was (?:the |our )?(?:last|final) mark|(?:last|final) zone|(?:already |was |is |mark |it['’]s )(?:dead|down|killed|defeated)|dead|killed|defeated|no mark here|test (?:link|flag)|cancel(?:led|ed)?)\b");
+    private static readonly Regex SCall = Pattern(@"\b(?:s[ -]?ranks?|rank[ -]?ss?|s (?:detour|up|spawn)|detour|ss[ -]?rank)\b|(?:^|\s)ss?(?:$|\s|:)");
     private static readonly Regex ACall = Pattern(@"\b(?:a[ -]?ranks?|rank[ -]?a)\b|^a$");
     private static Regex Pattern(string pattern) => new(pattern, RegexOptions.CultureInvariant | RegexOptions.IgnoreCase | RegexOptions.NonBacktracking);
     private static readonly TimeSpan NextWindow = TimeSpan.FromSeconds(20);
@@ -270,7 +298,10 @@ internal sealed class RideCalls
         var state = For(speaker, now);
         var review = new LinkReview
         {
-            Withdrawn = now <= state.IgnoreUntil || Withdraw.IsMatch(text),
+            Withdrawn = now <= state.IgnoreUntil || Withdraw.IsMatch(text) || NonDestination.IsMatch(text)
+                || (TrainEndPhrases.Find(text) != null && !ConductorEvidence.CallsFinalMark(text)
+                    && !ConductorEvidence.CallsNextMark(text)),
+            ChatterOrStaging = ConductorEvidence.IsChatter(text) || ConductorEvidence.IsStaging(text),
             FinalMark = ConductorEvidence.CallsFinalMark(text),
             Signal = (ConductorEvidence.IsChatter(text) ? Rank(text) & RankSignal.S : Rank(text))
                 | (now <= state.HintUntil ? state.Hint : RankSignal.None),
@@ -283,6 +314,7 @@ internal sealed class RideCalls
             && MathF.Abs(next.X - last.X) <= RideSafety.Radius && MathF.Abs(next.Z - last.Z) <= RideSafety.Radius)
         {
             prior.Withdrawn |= review.Withdrawn;
+            prior.ChatterOrStaging &= review.ChatterOrStaging;
             prior.FinalMark |= review.FinalMark;
             prior.Signal |= review.Signal;
             if (review.NamedA != 0) prior.NamedA = review.NamedA;

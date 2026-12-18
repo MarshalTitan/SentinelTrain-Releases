@@ -161,6 +161,7 @@ internal sealed partial class AutoRide : AutoCommon
         }
         finally
         {
+            listener.RidingConductor = ConductorIdentity.None;
             listener.Posted -= onPosted;
             listener.Spoken -= onSpoken;
             ReleaseCombatMovement(Scope);
@@ -218,6 +219,7 @@ internal sealed partial class AutoRide : AutoCommon
             hasArrivedFlag = false;
         }
         conductor = identity;
+        listener.RidingConductor = identity;
         session.Conductor = identity;
         session.ConductorSource = source;
         progress.SetConductor(identity, source);
@@ -762,6 +764,7 @@ internal sealed partial class AutoRide : AutoCommon
             var reason = ConductorEvidence.IsChatter(post.Message) ? "question or chatter"
                 : ConductorEvidence.IsStaging(post.Message) ? "staging call"
                 : offset is null or > RideSafety.StopRadius ? "outside A-rank spawn range"
+                : post.Review?.ResetReported == true ? "recent Faloop reset"
                 : post.Review?.KnownDead(post.Instance) == true ? "dead mark" : "failed rank or map checks";
             Status = $"Skipped {TerritoryNames.Of(post.TerritoryId)} link · {reason}";
             Diag($"Ride: {Status}. Nearest A spawn {offset:F1}y, via {post.ChatType}.");
@@ -775,7 +778,7 @@ internal sealed partial class AutoRide : AutoCommon
             return;
         }
 
-        if (decision == RideStop.FollowA && HoldsBack(post))
+        if (RideSafety.CanTravel(decision) && HoldsBack(post))
         {
             return;
         }
@@ -1093,7 +1096,7 @@ internal sealed partial class AutoRide : AutoCommon
         territoryId = 0;
         if (IsMarkKnockedOut() || engaging || (!hasPending && !hasLegFlag)) return false;
         var flag = hasPending ? pending : legFlag;
-        if (!StillOurs(flag) || Inspect(flag) != RideStop.FollowA) return false;
+        if (!StillOurs(flag) || !RideSafety.CanTravel(Inspect(flag))) return false;
         territoryId = flag.TerritoryId;
         return true;
     }
@@ -1143,7 +1146,10 @@ internal sealed partial class AutoRide : AutoCommon
 
         lastLocalMark = default;
         lastLocalSeen = default;
-        var leg = new RideLeg(flag, label, TakeTeleportOffer(flag, label, zoneName), teleportAfterReturn);
+        var leg = new RideLeg(flag, label, TakeTeleportOffer(flag, label, zoneName), teleportAfterReturn)
+        {
+            CheckRank = () => !hasPending && !conductorEnded && StillOurs(flag) ? Inspect(flag) : RideStop.Reject,
+        };
         teleportAfterReturn = false;
         var completed = false;
         legFlag = flag;
@@ -1153,7 +1159,8 @@ internal sealed partial class AutoRide : AutoCommon
         try
         {
             Status = $"Moving off to the flag in {zoneName}";
-            if (await HumanDelay(HumanAction.MoveOff, label, interrupted))
+            var elapsed = Math.Max(0L, (long)(DateTime.UtcNow - flag.PostedAtUtc).TotalMilliseconds);
+            if (await HumanDelay(HumanAction.MoveOff, label, interrupted, elapsedMs: elapsed))
             {
                 var budgetMs = LegBudgetMs + RideLeg.TeleportWaitAllowanceMs(flag);
                 await RunWithStatusFrom(leg, async () => completed = await RunCancellable(leg, budgetMs, label, interrupted));
@@ -1185,7 +1192,7 @@ internal sealed partial class AutoRide : AutoCommon
         {
             StopLeftoverLifestream();
             if (StillOurs(flag) && Inspect(flag) == RideStop.CrystalOnly)
-                await CheckAtCrystal(flag, RideStop.CrystalOnly, label);
+                await CheckAtCrystal(flag, label);
             if (!CancelToken.IsCancellationRequested) session.LastSettledFlagAtUtc = flag.PostedAtUtc;
             BeginWaiting();
             return;
@@ -1353,7 +1360,7 @@ internal sealed partial class AutoRide : AutoCommon
             var verdict = Inspect(flag, out var mark);
             if (verdict != RideStop.FollowA)
             {
-                if (verdict == RideStop.CrystalOnly) await CheckAtCrystal(flag, verdict, label);
+                if (verdict == RideStop.CrystalOnly) await CheckAtCrystal(flag, label);
                 return null;
             }
 

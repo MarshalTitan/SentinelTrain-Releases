@@ -25,6 +25,8 @@ internal sealed partial class RideLeg(FlagPost flag, string label, bool alreadyB
 {
     // A flag marks where the conductor stood, and the mark is pulled near it; getting closer only costs time.
     public const float ArriveWithinMeters = 15f;
+    internal required Func<RideStop> CheckRank { get; init; }
+    private SharedApproach? shared;
 
     private const int TeleportWatchdogMs = 60_000;
     private const int NavmeshWaitMs = 60_000;
@@ -121,8 +123,18 @@ internal sealed partial class RideLeg(FlagPost flag, string label, bool alreadyB
             return RideLegOutcome.Cancelled;
 
         var destination = SnapMarkHeight(flat) ?? flat with { Y = Svc.Objects.LocalPlayer?.Position.Y ?? 0f };
+        var decision = CheckRank();
+        if (!RideSafety.CanTravel(decision)) return RideLegOutcome.Cancelled;
+        if (decision == RideStop.Approach)
+        {
+            shared = new SharedApproach(CheckRank);
+            Diag($"{label}: approaching a shared spawn in {zoneName}. Checking for a local A rank en route.");
+        }
+
         var configuration = Plugin.Instance.Configuration;
         var landing = LandingDistanceMeters(configuration);
+        // Even a long early landing must keep us mounted until we can identify the mark.
+        if (shared != null) landing = Math.Min(landing, RideSafety.VerifyDistance);
         if (TrainFlight.LandShort(configuration.LandBeforeFlag, FlightAccess.IsAvailableIn(territoryId),
             DistanceToFlag(destination), landing))
         {
@@ -130,6 +142,35 @@ internal sealed partial class RideLeg(FlagPost flag, string label, bool alreadyB
         }
 
         return await TravelTo(territoryId, destination, ArriveWithinMeters, teleportShortcut: !broughtIn) ? RideLegOutcome.Arrived : Unreached(RideLegOutcome.FlagUnreached);
+    }
+
+    // Called by the normal movement stop condition. Do not interrupt an ongoing
+    // path when the A rank is already visible at the identification radius.
+    internal bool HoldForIdentification(Vector3 target)
+        => shared is { Confirmed: false } check && check.ShouldHold(WithinReach(target, RideSafety.VerifyDistance));
+
+    internal async Task<bool> IdentifySharedStop()
+    {
+        var until = Environment.TickCount64 + RideSafety.VerifyMs;
+        var zone = TerritoryNames.Of(flag.TerritoryId);
+        while (!CancelToken.IsCancellationRequested)
+        {
+            var decision = CheckRank();
+            if (decision == RideStop.FollowA)
+            {
+                shared = null;
+                return true;
+            }
+            if (decision != RideStop.Approach) return false;
+            if (Environment.TickCount64 >= until)
+            {
+                Diag($"{label}: no A rank identified near the shared pin in {zone}. Holding back for the next link.");
+                return false;
+            }
+            Status = $"Checking the shared spawn in {zone} for an A rank";
+            await NextFrame(4);
+        }
+        return false;
     }
 
     // Riders asked to come down short of a flag and walk in (Discord: "option to land and walk when nearing flag",

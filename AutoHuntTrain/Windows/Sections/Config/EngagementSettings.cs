@@ -26,8 +26,8 @@ internal static class EngagementSettings
         {
             SettingsControls.Note("Train rides wait for a local A rank at 95% HP or below. Warriors open with Tomahawk. S detours stop at the aetheryte.");
             var confirm = configuration.ConfirmSharedSpawns;
-            if (SettingsControls.ToggleRow("Confirm A ranks at shared spawns",
-                "Wait at the crystal for an A call, a matching Sonar Echo report or a local sighting. Off allows unlabelled conductor flags. S warnings always block the approach.",
+            if (SettingsControls.ToggleRow("Check shared spawns on approach",
+                "Follow the conductor immediately. For an unlabelled shared spawn, check for an A rank on approach and hold back if unconfirmed. S warnings always block the approach.",
                 "##strain_confirm_shared", ref confirm))
             {
                 configuration.ConfirmSharedSpawns = confirm;
