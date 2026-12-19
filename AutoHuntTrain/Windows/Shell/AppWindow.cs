@@ -83,7 +83,11 @@ public sealed class AppWindow : Window, IDisposable
 
     public bool Compact => compact;
 
-    public void Dispose() => DesignFonts?.Dispose();
+    public void Dispose()
+    {
+        pluginsPage.Dispose();
+        DesignFonts?.Dispose();
+    }
 
     public void Show(Page target)
     {

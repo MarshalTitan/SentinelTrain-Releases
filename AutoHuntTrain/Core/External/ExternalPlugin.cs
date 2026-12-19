@@ -3,69 +3,11 @@ using ECommons.DalamudServices;
 
 namespace AutoHuntTrain.Core.External;
 
-public enum ExternalPlugin
-{
-    Vnavmesh,
-    BossMod,
-    Lifestream,
-    HuntAlerts,
-    Sonar,
-}
-
-public sealed record ExternalPluginInfo(
-    string InternalName,
-    string DisplayName,
-    string RepoUrl,
-    string Purpose,
-    bool Required,
-    // Alternate InternalNames (community forks with the same IPC surface).
-    string[]? Aliases = null,
-    bool ReportsOnly = false)
-{
-    // A missing regional feed must not prevent local riding or the rider's recovery.
-    public bool RequiredToStart => Required && !ReportsOnly;
-}
-
 public static class ExternalPlugins
 {
     private static readonly ExternalPlugin[] all = [ExternalPlugin.Vnavmesh, ExternalPlugin.BossMod, ExternalPlugin.Lifestream, ExternalPlugin.Sonar, ExternalPlugin.HuntAlerts];
 
-    public static readonly IReadOnlyDictionary<ExternalPlugin, ExternalPluginInfo> Catalog
-        = new Dictionary<ExternalPlugin, ExternalPluginInfo>
-    {
-        [ExternalPlugin.Vnavmesh] = new(
-            InternalName: "vnavmesh",
-            DisplayName: "vnavmesh",
-            RepoUrl: "https://puni.sh/api/repository/veyn",
-            Purpose: "Pathfinding, flying, and movement to hunt marks.",
-            Required: true),
-        [ExternalPlugin.BossMod] = new(
-            InternalName: "BossMod",
-            DisplayName: "BossMod",
-            RepoUrl: "https://puni.sh/api/repository/veyn",
-            Purpose: "Auto-rotation, targeting, and dodging while fighting marks.",
-            Required: true,
-            Aliases: ["BossModReborn"]),
-        [ExternalPlugin.Lifestream] = new(
-            InternalName: "Lifestream",
-            DisplayName: "Lifestream",
-            RepoUrl: "https://love.puni.sh/ment.json",
-            Purpose: "World, data center and instance travel to reach the train.",
-            Required: true),
-        [ExternalPlugin.Sonar] = new(
-            InternalName: "SonarPlugin",
-            DisplayName: "Sonar",
-            RepoUrl: string.Empty,
-            Purpose: "Regional hunt reports and shared spawn checks via Echo. Faloop catch-up works independently.",
-            Required: true,
-            ReportsOnly: true),
-        [ExternalPlugin.HuntAlerts] = new(
-            InternalName: "HuntAlerts",
-            DisplayName: "HuntAlerts",
-            RepoUrl: "https://puni.sh/api/repository/asuna",
-            Purpose: "Hunt train announcements from the community feed.",
-            Required: false),
-    };
+    public static readonly IReadOnlyDictionary<ExternalPlugin, ExternalPluginInfo> Catalog = PluginRequirements.Catalog;
 
     public static IReadOnlyList<ExternalPlugin> All => all;
 
@@ -131,7 +73,7 @@ public static class ExternalPlugins
         return loaded.Count == 0 ? "none loaded" : string.Join(", ", loaded);
     }
 
-    private static bool IsEdition(ExternalPluginInfo info, string internalName)
+    internal static bool IsEdition(ExternalPluginInfo info, string internalName)
         => internalName == info.InternalName || (info.Aliases is not null && Array.IndexOf(info.Aliases, internalName) >= 0);
 
     public static string MissingRequiredNames()

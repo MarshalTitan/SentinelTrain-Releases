@@ -44,8 +44,8 @@ Export-Source '.' $env:GITHUB_SHA $source
 Export-Source 'ECommons' '26d30b9ec14c3d3c18e335a9e4c7a5421dd134db' (Join-Path $source 'ECommons')
 $core = Join-Path $env:RUNNER_TEMP 'release-core'
 $glass = Join-Path $env:RUNNER_TEMP 'release-glasswork'
-git clone --quiet --depth=1 --branch v0.6.0.1 https://github.com/MarshalTitan/SentinelCore.git $core
-if ($LASTEXITCODE -or (git -C $core rev-parse HEAD) -ne 'aa896d6f9c7f5e16815eff80f18f1d06d3a22371') { throw 'Core source mismatch' }
+git clone --quiet --depth=1 --branch v0.6.1.1 https://github.com/MarshalTitan/SentinelCore.git $core
+if ($LASTEXITCODE -or (git -C $core rev-parse HEAD) -ne '386c738d966c6cd88028969f64eda27bc062eaa5') { throw 'Core source mismatch' }
 git clone --quiet --depth=1 --branch v0.1.0-beta.3 https://gitlab.com/grindless/ffxiv-glasswork.git $glass
 if ($LASTEXITCODE -or (git -C $glass rev-parse HEAD) -ne '77d598d25231d914fe26b603215eb64f6f78679e') { throw 'Glasswork source mismatch' }
 Export-Source $core HEAD (Join-Path $source 'third_party_sources/SentinelCore')
