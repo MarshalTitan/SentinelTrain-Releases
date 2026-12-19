@@ -5,6 +5,10 @@ Sentinel Train is an independent Dalamud API 15 hunt-train plugin maintained by 
 Based on Auto Hunt Train by XeldarAlz  
 https://gitlab.com/grindless/ffxiv-autohunttrain
 
+## Obsidian shield · 0.1.0.19
+
+Sentinel Train 0.1.0.19 updates the installer and bundled icon to the shared Obsidian shield. Existing preferences and gameplay behavior are unchanged.
+
 ## Local diagnostics · 0.1.0.18
 
 Sentinel Train 0.1.0.18 reports conductor link decisions, travel outcomes, recovery and ride state changes to optional local Sentinel listeners. Sentinel Goals counts an A rank only when the ride grants A-rank credit. No conductor names, chat, player information, targets or coordinates are sent.
