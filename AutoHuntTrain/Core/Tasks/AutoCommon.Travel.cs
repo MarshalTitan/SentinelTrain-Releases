@@ -4,6 +4,7 @@ using Dalamud.Game.ClientState.Conditions;
 using ECommons.DalamudServices;
 using System.Numerics;
 using System.Threading.Tasks;
+using SentinelCore.Diagnostics;
 
 namespace AutoHuntTrain.Core.Tasks;
 
@@ -180,6 +181,7 @@ public abstract partial class AutoCommon
 
             if (Arrived(target, destination, arriveWithin))
             {
+                Plugin.Signal(SignalKind.NavigationSucceeded);
                 Diag($"Travel: arrived in {zoneName}, {DistanceTo(destination):F1}m from the spot ({ConditionTag()})");
                 return ZoneTravelResult.Arrived;
             }
@@ -187,6 +189,7 @@ public abstract partial class AutoCommon
             var remainingMs = deadline - Environment.TickCount64;
             if (remainingMs <= 0)
             {
+                Plugin.Signal(SignalKind.TimedOut);
                 Warn($"Travel: ran out of time ({budgetMs / TimeUnits.MillisecondsPerSecond}s) {DistanceTo(target):F0}m short of the spot in {zoneName}");
                 return ZoneTravelResult.Failed;
             }
@@ -209,6 +212,7 @@ public abstract partial class AutoCommon
                     }
                 }
 
+                Plugin.Signal(SignalKind.NavigationFailed);
                 Warn($"Travel: no ground route reaches the spot in {zoneName} from here or from an attuned aetheryte (the nearest floor is {plan.ShortfallMeters:F0}m short of it), and flying is not available; giving up");
                 return ZoneTravelResult.Failed;
             }
@@ -220,6 +224,7 @@ public abstract partial class AutoCommon
                 continue;
             }
 
+            Plugin.Signal(SignalKind.NavigationFailed);
             if (outcome == LegOutcome.MountFailed)
             {
                 mountingAllowed = false;
@@ -229,11 +234,13 @@ public abstract partial class AutoCommon
             if (outcome == LegOutcome.FalseStart && falseStarts < MaxFalseStarts)
             {
                 falseStarts++;
+                Plugin.Signal(SignalKind.Recovery);
                 await RecoverFromFalseStart(scope, falseStarts);
                 continue;
             }
 
             NavmeshIPC.Instance.Stop();
+            Plugin.Signal(SignalKind.Recovery);
             if (await RecoverIfOffMesh(territoryId, target, scope))
             {
                 continue;
@@ -242,6 +249,7 @@ public abstract partial class AutoCommon
             stalls++;
             if (stalls >= MaxTravelStalls)
             {
+                Plugin.Signal(SignalKind.Stuck);
                 Warn($"Travel: stuck {stalls} times {DistanceTo(target):F0}m short of the spot in {zoneName}; giving up");
                 return ZoneTravelResult.Failed;
             }
@@ -689,6 +697,7 @@ public abstract partial class AutoCommon
                 {
                     sent = true;
                     until = Environment.TickCount64 + 3200;
+                    Plugin.Signal(SignalKind.MountRequested);
                     Diag("Ride: mounting on arrival at the aetheryte.");
                 }
             }

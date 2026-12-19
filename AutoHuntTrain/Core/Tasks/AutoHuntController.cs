@@ -5,6 +5,7 @@ using AutoHuntTrain.Core.Ipc;
 using AutoHuntTrain.Core.Stats;
 using AutoHuntTrain.Core.Train;
 using AutoHuntTrain.Core.Travel;
+using SentinelCore.Diagnostics;
 
 namespace AutoHuntTrain.Core.Tasks;
 
@@ -328,6 +329,7 @@ internal sealed partial class AutoHuntController
     {
         if (!ExternalPlugins.AllRequiredInstalled())
         {
+            Plugin.Signal(SignalKind.DependencyFailed);
             var missing = ExternalPlugins.MissingRequiredNames();
             Diag($"Start aborted: required plugins missing ({missing}).");
             ECommons.DalamudServices.Svc.Chat.PrintError($"{AhtConstants.LogPrefix} Cannot start: install all required plugins first ({missing}).");
@@ -336,9 +338,11 @@ internal sealed partial class AutoHuntController
 
         if (ExternalPlugins.AllRequiredReady())
         {
+            Plugin.Signal(SignalKind.DependencyReady);
             return true;
         }
 
+        Plugin.Signal(SignalKind.DependencyFailed);
         Diag($"Start aborted: BossMod is loaded ({ExternalPlugins.DescribeLoaded(ExternalPlugin.BossMod)}) but its preset calls are not registered.");
         ECommons.DalamudServices.Svc.Chat.PrintError($"{AhtConstants.LogPrefix} Cannot start: BossMod is loaded but not answering. Turn it off and on again in /xlplugins (update it if that does not help), then start again.");
         return false;
@@ -350,6 +354,8 @@ internal sealed partial class AutoHuntController
         PauseReason = PauseReason.None;
         ResetFaultBudget();
         session = newSession;
+        Plugin.Signal(SignalKind.Started);
+        Plugin.Signal(SignalKind.Busy);
         newSession.InPartyAtStart = PartyOps.InParty();
         rideTaskFactory = taskFactory;
         Diag($"Run starting: {plan}, job {newSession.JobAbbreviation}.");
@@ -410,6 +416,7 @@ internal sealed partial class AutoHuntController
 
     private void ClearRun()
     {
+        if (session is not null) Plugin.Signal(SignalKind.Stopped);
         session = null;
         rideTaskFactory = null;
         progress.Reset();

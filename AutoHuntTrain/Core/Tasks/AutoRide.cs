@@ -14,6 +14,7 @@ using ECommons.DalamudServices;
 using Lumina.Excel.Sheets;
 using System.Numerics;
 using System.Threading.Tasks;
+using SentinelCore.Diagnostics;
 
 namespace AutoHuntTrain.Core.Tasks;
 
@@ -764,12 +765,14 @@ internal sealed partial class AutoRide : AutoCommon
             return;
         }
 
+        Plugin.Signal(SignalKind.ReportReceived);
         var heard = post;
         post = WithRequestedInstance(heard);
         var decision = Inspect(post);
         if (decision == RideStop.Reject || ConductorEvidence.IsChatter(post.Message)
             || (decision != RideStop.CrystalOnly && ConductorEvidence.IsStaging(post.Message)))
         {
+            Plugin.Signal(SignalKind.Rejected);
             var offset = post.Site.Distance(HuntMarkRank.A, out _);
             var reason = ConductorEvidence.IsChatter(post.Message) ? "question or chatter"
                 : ConductorEvidence.IsStaging(post.Message) ? "staging call"
@@ -785,6 +788,7 @@ internal sealed partial class AutoRide : AutoCommon
         Diag($"Ride: checked {TerritoryNames.Of(post.TerritoryId)} within {RideSafety.StopRadius}y. Sonar {report}. Decision {decision}.");
         if (RepeatedFlag(post) is { } repeated)
         {
+            Plugin.Signal(SignalKind.Skipped);
             RunLog.Debug($"Ride: flag from {Conductor.Describe(conductor)} in {TerritoryNames.Of(post.TerritoryId)} at ({post.MapX:F1}, {post.MapY:F1}){InstanceText(post)} via {post.ChatType} repeats {repeated}; ignored");
             return;
         }
@@ -794,10 +798,12 @@ internal sealed partial class AutoRide : AutoCommon
             return;
         }
 
+        Plugin.Signal(SignalKind.Validated);
         DropHeldFlagBefore(post);
         NoteFlagAgainstInstanceRequest(heard, post);
         pending = post;
         hasPending = true;
+        Plugin.Signal(SignalKind.QueueAdded);
         if (post.TerritoryId != Svc.ClientState.TerritoryType)
         {
             Diag($"Ride: checking {TerritoryNames.Of(post.TerritoryId)} before changing maps. Listening for corrections for {RideSafety.ReviewSeconds}s from the post.");
@@ -1146,9 +1152,11 @@ internal sealed partial class AutoRide : AutoCommon
         }
 
         hasPending = false;
+        Plugin.Signal(SignalKind.QueueRemoved);
         if (!TransferReady(flag) || !FreshForDeparture(flag) || !StillOurs(flag) || Inspect(flag) == RideStop.Reject
             || CancelToken.IsCancellationRequested)
         {
+            Plugin.Signal(SignalKind.Rejected);
             if (!CancelToken.IsCancellationRequested && flag.TerritoryId != Svc.ClientState.TerritoryType)
             {
                 var reason = flag.Review is { Withdrawn: true } ? "conductor warning or withdrawal"
@@ -1168,6 +1176,7 @@ internal sealed partial class AutoRide : AutoCommon
         var label = $"leg#{++legCount}";
         progress.SetFlag(flag);
         progress.SetRidePhase(RidePhase.Travelling);
+        Plugin.Signal(SignalKind.TravelRequested);
         Diag($"{label}: following the flag in {zoneName} at ({flag.MapX:F1}, {flag.MapY:F1}){InstanceText(flag)}, world ({flag.WorldX:F1}, {flag.WorldZ:F1}), posted {(DateTime.UtcNow - flag.PostedAtUtc).TotalSeconds:F0}s ago ({ConditionTag()})");
 
         lastLocalMark = default;
@@ -1236,6 +1245,7 @@ internal sealed partial class AutoRide : AutoCommon
 
         if (!ReachedFlag(leg, completed, label, zoneName))
         {
+            Plugin.Signal(SignalKind.TravelFailed);
             DropInstanceRequestAfterLeg(leg, flag);
             session.LastSettledFlagAtUtc = flag.PostedAtUtc;
             BeginWaiting();
@@ -1246,6 +1256,7 @@ internal sealed partial class AutoRide : AutoCommon
         hasArrivedFlag = true;
         CountFlag(flag);
         progress.SetRidePhase(RidePhase.AtFlag);
+        Plugin.Signal(SignalKind.Arrived);
         Status = $"At the flag in {zoneName}";
         Diag($"{label}: at the flag in {zoneName}, {progress.FlagsFollowed} flag(s) followed so far ({ConditionTag()})");
         await EngageAtFlag(flag, label, zoneName);
@@ -1315,11 +1326,14 @@ internal sealed partial class AutoRide : AutoCommon
         if (CancelToken.IsCancellationRequested || hasPending || conductorEnded
             || !TrainTargetAllowed(mark.Sighting, mark.NameId, territoryId)) return;
         progress.SetRidePhase(RidePhase.Engaging);
+        Plugin.Signal(SignalKind.CombatStarted);
         Diag($"{label}: engaging {name} (rank {mark.Rank}, {PullText(mark)}) {mark.Sighting.DistanceToHitbox:F0}m away, {SecondsSince(arrivedAtMs)}s after arriving");
         var outcome = await FightSightedMark(mark, territoryId);
+        Plugin.Signal(SignalKind.CombatEnded);
         var seconds = SecondsSince(arrivedAtMs);
         if (outcome != MarkOutcome.Killed)
         {
+            Plugin.Signal(SignalKind.TagFailed);
             Warn($"{label}: {name} missed ({outcome}) after {seconds}s at the flag in {zoneName}");
             return;
         }
@@ -1329,6 +1343,7 @@ internal sealed partial class AutoRide : AutoCommon
         if (mark.Rank == HuntMarkRank.A)
         {
             session.CreditRankA();
+            Plugin.Signal(SignalKind.ConfirmedA);
             session.NoteZoneInstances(territoryId, InstancesHere());
         }
 
@@ -1450,6 +1465,7 @@ internal sealed partial class AutoRide : AutoCommon
 
             if (Environment.TickCount64 >= deadline)
             {
+                Plugin.Signal(SignalKind.TimedOut);
                 Warn($"{label}: no pulled mark within {budgetMs / TimeUnits.MillisecondsPerSecond}s at the flag in {zoneName}; waiting for the next flag");
                 return null;
             }

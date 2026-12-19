@@ -10,6 +10,7 @@ using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.Game.Control;
 using System.Numerics;
 using System.Threading.Tasks;
+using SentinelCore.Diagnostics;
 
 namespace AutoHuntTrain.Core.Tasks;
 
@@ -61,6 +62,7 @@ internal sealed partial class MoveOp
         try
         {
             var fly = Svc.Condition[ConditionFlag.InFlight] || (!takeOff && config.Movement.HasFlag(MovementOptions.Fly) && Control.CanFly);
+            Plugin.Signal(SignalKind.NavigationRequested);
             ErrorIf(!Navmesh.PathfindAndMoveCloseTo(destination, fly, config.Tolerance ?? DefaultArriveMeters), $"Could not start pathfinding to {destination}");
             Status = $"Moving to {destination}";
             await NextFrame();
@@ -94,10 +96,20 @@ internal sealed partial class MoveOp
         await WaitUntil(() => !Zoning && PlayerState.Interactable && !PlayerState.IsBusy, "Waiting for teleport");
         if (!CanDepart() || (!allowSameZoneTeleport && Svc.ClientState.TerritoryType == territoryId)) return;
         Status = $"Teleporting to {landing.Aetheryte.Name}";
-        ErrorIf(!LifestreamIPC.Instance.Teleport(landing.Aetheryte.Id, 0), "Teleport request was rejected.");
-        await WaitUntil(() => Zoning, "Waiting for teleport to begin");
-        await WaitUntil(() => !Zoning && PlayerState.Interactable, "Waiting for teleport arrival");
-        ErrorIf(Svc.ClientState.TerritoryType != territoryId, "Teleport arrived in a different territory.");
+        Plugin.Signal(SignalKind.TeleportRequested);
+        try
+        {
+            ErrorIf(!LifestreamIPC.Instance.Teleport(landing.Aetheryte.Id, 0), "Teleport request was rejected.");
+            await WaitUntil(() => Zoning, "Waiting for teleport to begin");
+            await WaitUntil(() => !Zoning && PlayerState.Interactable, "Waiting for teleport arrival");
+            ErrorIf(Svc.ClientState.TerritoryType != territoryId, "Teleport arrived in a different territory.");
+            Plugin.Signal(SignalKind.TeleportSucceeded);
+        }
+        catch
+        {
+            Plugin.Signal(CancelToken.IsCancellationRequested ? SignalKind.Cancelled : SignalKind.TeleportFailed);
+            throw;
+        }
     }
 
     private async Task UseAethernet(uint territoryId, Vector3 destination)
@@ -209,12 +221,14 @@ internal sealed partial class MoveOp
     {
         if (PlayerState.Mounted || !CanUseGeneralAction(FlyingMountRouletteGeneralActionId)) return;
         Status = "Mounting";
+        Plugin.Signal(SignalKind.MountRequested);
         while (!PlayerState.Mounted)
         {
             CancelToken.ThrowIfCancellationRequested();
             if (!PlayerState.IsBusy) TryGeneralAction(FlyingMountRouletteGeneralActionId);
             await NextFrame(6);
         }
+        Plugin.Signal(SignalKind.Mounted);
     }
 
     private async Task Dismount(bool floorVerified = false)
@@ -229,6 +243,7 @@ internal sealed partial class MoveOp
             TryGeneralAction(DismountGeneralActionId);
             await NextFrame(3);
         }
+        Plugin.Signal(SignalKind.Dismounted);
     }
 
     private static unsafe bool CanUseGeneralAction(uint id)

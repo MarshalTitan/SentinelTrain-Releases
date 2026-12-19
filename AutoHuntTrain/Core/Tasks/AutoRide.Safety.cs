@@ -5,6 +5,7 @@ using AutoHuntTrain.Core.Travel;
 using ECommons.DalamudServices;
 using System.Numerics;
 using System.Threading.Tasks;
+using SentinelCore.Diagnostics;
 
 namespace AutoHuntTrain.Core.Tasks;
 
@@ -56,6 +57,7 @@ internal sealed partial class AutoRide
 
     private async Task<bool> RecoverAtFlag(FlagPost flag)
     {
+        Plugin.Signal(SignalKind.Recovery);
         var here = flag.ObservedWorldId == Svc.PlayerState.CurrentWorld.RowId
             && flag.TerritoryId == Svc.ClientState.TerritoryType
             && RideSafety.InstanceMatches(flag.Instance, LifestreamIPC.Instance.CurrentInstance());

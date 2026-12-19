@@ -1,3 +1,4 @@
+using SentinelCore.Diagnostics;
 
 namespace AutoHuntTrain.Core.Tasks;
 
@@ -45,6 +46,7 @@ internal sealed partial class AutoHuntController
         // Resume re-baselines the session, so progress up to this moment has to be credited now.
         pausing.Sample();
         pausing.BeginPause();
+        Plugin.Signal(SignalKind.Paused);
         currentTask = null;
         Automation.Instance.Stop();
         ReleaseHelpers();
@@ -77,6 +79,8 @@ internal sealed partial class AutoHuntController
 
         PauseReason = PauseReason.None;
         resuming.EndPause();
+        Plugin.Signal(SignalKind.Resumed);
+        Plugin.Signal(SignalKind.Busy);
         resuming.Rebaseline();
         Diag("Resuming the ride.");
         ECommons.DalamudServices.Svc.Chat.Print($"{AhtConstants.LogPrefix} Resuming the ride.");

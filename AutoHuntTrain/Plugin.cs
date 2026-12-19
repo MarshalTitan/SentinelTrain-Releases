@@ -25,6 +25,7 @@ using Glasswork.Dalamud;
 using System.Globalization;
 using System.IO;
 using System.Threading.Tasks;
+using SentinelCore.Diagnostics;
 
 namespace AutoHuntTrain;
 
@@ -48,6 +49,10 @@ public sealed class Plugin : IDalamudPlugin
     internal static Plugin Instance { get; private set; } = null!;
 
     internal static KillLedger Kills { get; private set; } = null!;
+
+    // Only allowlisted transitions leave this plugin. Never pass a conductor, chat, location or target.
+    private readonly SentinelCore.UI.SentinelSignals signals;
+    internal static void Signal(SignalKind kind) => Instance?.signals?.Emit(kind);
 
     internal Configuration Configuration { get; }
     private readonly Core.Ipc.WorkflowCoordination workflowCoordination;
@@ -81,6 +86,7 @@ public sealed class Plugin : IDalamudPlugin
     public Plugin()
     {
         Instance = this;
+        signals = new(PluginInterface, SignalSource.Train);
 
         ECommonsMain.Init(PluginInterface, this);
         TaskScheduler.UnobservedTaskException += OnUnobservedTaskException;
@@ -180,6 +186,7 @@ public sealed class Plugin : IDalamudPlugin
         Flags.Dispose();
         Kills.Dispose();
         workflowCoordination.Dispose();
+        signals.Dispose();
 
         Automation.Instance.Stop();
         ECommonsMain.Dispose();
