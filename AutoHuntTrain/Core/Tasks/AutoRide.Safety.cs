@@ -169,44 +169,17 @@ internal sealed partial class AutoRide
         return legVetoed;
     }
 
-    // S detours may park at a crystal on this map. Never change Shout zones for one.
-    private async Task CheckAtCrystal(FlagPost flag, string label)
+    // A detour is a reason to wait, never a destination or a counted train stop.
+    private void HoldForTrain(FlagPost flag, string label)
     {
-        if (Svc.ClientState.TerritoryType != flag.TerritoryId) return;
-        var zone = TerritoryNames.Of(flag.TerritoryId);
-        var point = new Vector3(flag.WorldX, 0, flag.WorldZ);
+        if (hasPending || conductorEnded || !StillOurs(flag) || Svc.ClientState.TerritoryType != flag.TerritoryId)
+            return;
         atDetour = true;
-        holdStatus = "Holding for the next verified train link";
+        holdStatus = "Detour skipped · waiting here for the next train link";
         progress.ClearFlag();
         offeredTerritoryId = 0;
-        progress.SetRidePhase(RidePhase.Travelling);
-        Diag($"{label}: {zone} S detour. Only a direct aetheryte is allowed.");
-        if (!ZoneAetherytes.TryFindNearest(flag.TerritoryId, point, out var crystal)
-            || !StillOurs(flag) || hasPending || conductorEnded
-            || !await TravelToPlannedAetheryte(crystal.Id, label, anywhereInZone: false,
-                mayDepart: () => Svc.ClientState.TerritoryType == flag.TerritoryId && !hasPending && !conductorEnded
-                    && StillOurs(flag) && Inspect(flag) != RideStop.Reject)
-            || CancelToken.IsCancellationRequested || Svc.ClientState.TerritoryType != flag.TerritoryId)
-        {
-            Diag($"{label}: no confirmed direct landing in {zone}. Waiting for another flag.");
-            return;
-        }
-        if (!StillOurs(flag) || hasPending || conductorEnded) return;
-        if (flag.NamesInstance && (!await SwitchToInstance(flag.Instance, label,
-                () => !hasPending && !conductorEnded && StillOurs(flag) && Inspect(flag) != RideStop.Reject)
-            || !RideSafety.InstanceMatches(flag.Instance, LifestreamIPC.Instance.CurrentInstance()))) return;
-        bool CurrentStop() => !CancelToken.IsCancellationRequested && !hasPending && !conductorEnded
-            && Svc.ClientState.TerritoryType == flag.TerritoryId && StillOurs(flag)
-            && (!flag.NamesInstance || RideSafety.InstanceMatches(flag.Instance, LifestreamIPC.Instance.CurrentInstance()));
-        if (!CurrentStop()) return;
-        await MountOnArrival(flag.TerritoryId, flag.ObservedWorldId, () => !CurrentStop());
-        if (!CurrentStop()) return;
         progress.SetRidePhase(RidePhase.WaitingForFlag);
-        if (!await WaitUntilTimed(() => !CurrentStop() || AtAetheryteMarker(crystal.Position), 10_000, label)
-            || !CurrentStop()) return;
-        holdStatus = $"S detour · waiting at {crystal.Name} for the next train link";
-        Diag($"{label}: S detour in {zone}. Staying at {crystal.Name} for the next link.");
-        CountFlag(flag);
+        Diag($"{label}: detour skipped. Staying in place for the next conductor link.");
     }
 
     private async Task HandleFlag(FlagPost flag)
@@ -215,7 +188,7 @@ internal sealed partial class AutoRide
         if (decision == RideStop.Reject || !StillOurs(flag)) return;
         if (!RideSafety.CanTravel(decision))
         {
-            if (decision == RideStop.CrystalOnly) await CheckAtCrystal(flag, "ride-crystal");
+            if (decision == RideStop.CrystalOnly) HoldForTrain(flag, "ride-detour");
             if (!CancelToken.IsCancellationRequested)
             {
                 if (!hasPending || !RideSafety.IsInstanceCorrection(flag.Review, flag.Instance, pending.Review, pending.Instance))

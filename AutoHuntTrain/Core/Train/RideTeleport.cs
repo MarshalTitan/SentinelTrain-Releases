@@ -8,6 +8,17 @@ namespace AutoHuntTrain.Core.Train;
 // rider's auto-join filters. A manual ride may have no listing to compare against.
 internal static class RideTeleport
 {
+    // Compare the distance left to the arrival radius. Use the normal 300m cast/load
+    // allowance, with a 60m margin for losing a mount that's already moving.
+    internal static bool ShortcutWins(float direct, float fromCrystal, float detour, float radius, bool mounted)
+    {
+        if (!float.IsFinite(direct) || !float.IsFinite(fromCrystal) || !float.IsFinite(detour)
+            || !float.IsFinite(radius) || direct <= radius || fromCrystal < 0 || detour < 0 || radius < 0)
+            return false;
+        var saving = direct - radius - MathF.Max(0, fromCrystal - radius) - detour;
+        return saving > (mounted ? 360f : 300f);
+    }
+
     internal static bool Ready(uint here, uint destination, DateTime posted, DateTime now)
         => here != 0 && destination != 0 && now >= posted
             && (here == destination || now - posted >= TimeSpan.FromSeconds(RideSafety.ReviewSeconds));

@@ -39,9 +39,6 @@ internal sealed partial class RideLeg(FlagPost flag, string label, bool alreadyB
     private const int WalkBaseMs = 10_000;
     private const float WalkMinSpeedMetersPerSecond = 3f;
 
-    // Set when someone else's teleport brought the character in, so the leg does not hop to another aetheryte of the zone.
-    private bool broughtIn = alreadyBroughtIn;
-
     private enum TeleportWaitOutcome : byte { BroughtIn, TeleportItself, GiveUp }
 
     public RideLegOutcome Outcome { get; private set; } = RideLegOutcome.Cancelled;
@@ -89,7 +86,7 @@ internal sealed partial class RideLeg(FlagPost flag, string label, bool alreadyB
         var territoryId = flag.TerritoryId;
         var zoneName = TerritoryNames.Of(territoryId);
         var flat = new Vector3(flag.WorldX, float.NaN, flag.WorldZ);
-        var arriving = broughtIn || Svc.ClientState.TerritoryType != territoryId || NeedsInstanceChange();
+        var arriving = alreadyBroughtIn || Svc.ClientState.TerritoryType != territoryId || NeedsInstanceChange();
         if (Svc.ClientState.TerritoryType != territoryId)
         {
             if (!await EnterZone(territoryId, flat, zoneName))
@@ -138,10 +135,34 @@ internal sealed partial class RideLeg(FlagPost flag, string label, bool alreadyB
         if (TrainFlight.LandShort(configuration.LandBeforeFlag, FlightAccess.IsAvailableIn(territoryId),
             DistanceToFlag(destination), landing))
         {
-            return await LandShortAndWalk(territoryId, destination, landing);
+            return await LandShortAndWalk(territoryId, destination, landing, !arriving);
         }
 
-        return await TravelTo(territoryId, destination, ArriveWithinMeters, teleportShortcut: !broughtIn) ? RideLegOutcome.Arrived : Unreached(RideLegOutcome.FlagUnreached);
+        return await TravelTo(territoryId, destination, ArriveWithinMeters, teleportShortcut: !arriving) ? RideLegOutcome.Arrived : Unreached(RideLegOutcome.FlagUnreached);
+    }
+
+    // Use the actual link, not a floor projection or the position at chat receipt.
+    // Re-evaluate from the live position when preparation or a cast wait yields.
+    internal async Task TryFlagShortcut(uint territoryId, float radius)
+    {
+        var point = new Vector3(flag.WorldX, 0, flag.WorldZ);
+        if (Svc.ClientState.TerritoryType != territoryId || Svc.Objects.LocalPlayer is not { } player
+            || !ZoneAetherytes.TryFindLanding(territoryId, point, out var landing)) return;
+        var mounted = Svc.Condition[ConditionFlag.Mounted];
+        bool Faster(float direct) => RideTeleport.ShortcutWins(direct, landing.GroundMeters,
+            landing.DetourMeters, radius, mounted || Svc.Condition[ConditionFlag.Mounted]);
+        bool MayCast() => !CancelToken.IsCancellationRequested && Svc.ClientState.TerritoryType == territoryId
+            && Svc.PlayerState.CurrentWorld.RowId == flag.ObservedWorldId && !NeedsInstanceChange()
+            && flag.Review is { Withdrawn: false } && !Svc.Condition[ConditionFlag.InCombat]
+            && Svc.Objects.LocalPlayer is { IsDead: false } current && Faster(GroundDistance.Between(current.Position, point))
+            && ZoneAetherytes.TryFindNearestOnGround(territoryId, landing.Aetheryte.Position, out var actual)
+            && actual.Aetheryte.Id == landing.Aetheryte.Id && RideSafety.CanTravel(CheckRank());
+
+        var distance = GroundDistance.Between(player.Position, point);
+        var shortcut = Faster(distance) && MayCast();
+        Diag($"{label}: {(shortcut ? "teleport shortcut" : "direct flight")}, {distance:F0}m here, {landing.CostMeters:F0}m from {landing.Aetheryte.Name} before travel overhead.");
+        if (shortcut)
+            await TeleportToAetheryte(territoryId, landing.Aetheryte, $"{label}-shortcut", MayCast);
     }
 
     // Called by the normal movement stop condition. Do not interrupt an ongoing
@@ -177,9 +198,9 @@ internal sealed partial class RideLeg(FlagPost flag, string label, bool alreadyB
     // "Landing quicker?"): the pathfinder's quirks stay out of the crowd at the flag, and the character is on foot when
     // the mark is pulled, so the fight does not wait on a landing. The landing goes straight down from where the flight
     // stops, and a flag the walk cannot reach is ridden to as usual.
-    private async Task<RideLegOutcome> LandShortAndWalk(uint territoryId, Vector3 destination, float landingMeters)
+    private async Task<RideLegOutcome> LandShortAndWalk(uint territoryId, Vector3 destination, float landingMeters, bool shortcut)
     {
-        if (!await TravelTo(territoryId, destination, landingMeters, teleportShortcut: !broughtIn))
+        if (!await TravelTo(territoryId, destination, landingMeters, teleportShortcut: shortcut))
         {
             return Unreached(RideLegOutcome.FlagUnreached);
         }
@@ -292,14 +313,12 @@ internal sealed partial class RideLeg(FlagPost flag, string label, bool alreadyB
             var here = Svc.ClientState.TerritoryType;
             if (here == territoryId)
             {
-                broughtIn = true;
                 Diag($"{label}: brought into {zoneName} {SecondsSince(startedAt)}s into the wait ({ConditionTag()}); no teleport within the zone on the way to the flag");
                 return TeleportWaitOutcome.BroughtIn;
             }
 
             if (gatewayTerritoryId != 0 && here == gatewayTerritoryId)
             {
-                broughtIn = true;
                 Diag($"{label}: brought to {gateway.Name}, the way into {zoneName}, {SecondsSince(startedAt)}s into the wait; riding its aethernet in from there");
                 return TeleportWaitOutcome.TeleportItself;
             }

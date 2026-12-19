@@ -144,16 +144,21 @@ public abstract partial class AutoCommon
         var target = SnapToFloor(destination);
         if (!Arrived(target, destination, arriveWithin))
         {
-            if (teleportShortcut)
+            if (this is RideLeg ride && FlightAccess.IsAvailableIn(territoryId))
+            {
+                // A flight to a train flag gets one route decision, never a
+                // second hop through the walking planner's aethernet shortcut.
+                if (teleportShortcut) await ride.TryFlagShortcut(territoryId, arriveWithin);
+            }
+            else if (teleportShortcut)
             {
                 await TryTeleportShortcut(territoryId, target, "travel-shortcut", TeleportPurpose.Shortcut);
+                await TryAethernetShortcut(territoryId, target);
             }
             else
             {
                 Diag($"Travel: no teleport shortcut within {zoneName} on this trip, {DistanceTo(target):F0}m from the spot");
             }
-
-            await TryAethernetShortcut(territoryId, target);
         }
 
         var mountingAllowed = TerritoryAllowsMount(territoryId);
@@ -540,6 +545,7 @@ public abstract partial class AutoCommon
         var moved = false;
         await RunWithStatusPinned($"Teleporting to {aetheryte.Name}", async () =>
         {
+            if (mayDepart?.Invoke() == false) return;
             await PrepareForTeleport(label);
             if (CancelToken.IsCancellationRequested || Svc.Objects.LocalPlayer is not { } current)
             {

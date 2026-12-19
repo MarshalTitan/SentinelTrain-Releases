@@ -1228,7 +1228,7 @@ internal sealed partial class AutoRide : AutoCommon
         {
             StopLeftoverLifestream();
             if (StillOurs(flag) && Inspect(flag) == RideStop.CrystalOnly)
-                await CheckAtCrystal(flag, label);
+                HoldForTrain(flag, label);
             if (!CancelToken.IsCancellationRequested) session.LastSettledFlagAtUtc = flag.PostedAtUtc;
             BeginWaiting();
             return;
@@ -1402,7 +1402,7 @@ internal sealed partial class AutoRide : AutoCommon
             var verdict = Inspect(flag, out var mark);
             if (verdict != RideStop.FollowA)
             {
-                if (verdict == RideStop.CrystalOnly) await CheckAtCrystal(flag, label);
+                if (verdict == RideStop.CrystalOnly) HoldForTrain(flag, label);
                 return null;
             }
 

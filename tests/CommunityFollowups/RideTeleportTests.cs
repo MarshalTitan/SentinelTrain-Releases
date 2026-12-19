@@ -15,6 +15,29 @@ public sealed class RideTeleportTests
     private static readonly Announcement Plan = new(1, Now, Now, default, ExpansionGroup.Dawntrail,
         Now, 0, 1187, 0, null, default, "");
 
+    [Theory]
+    [InlineData(100, 300, 0, 15, false, false)]
+    [InlineData(100, 100, 0, 15, true, false)]
+    [InlineData(490, 190, 0, 15, false, false)]
+    [InlineData(490, 150, 0, 15, true, false)]
+    [InlineData(490, 150, 0, 15, false, true)]
+    [InlineData(690, 120, 250, 15, true, false)]
+    [InlineData(390, 5, 0, 70, true, false)]
+    [InlineData(1050, 120, 100, 70, true, true)]
+    [InlineData(float.PositiveInfinity, 50, 0, 15, false, false)]
+    [InlineData(700, float.NaN, 0, 15, false, false)]
+    public void CompareTheWholeTripToTheArrivalRadius(float direct, float via, float climb,
+        float radius, bool mounted, bool shortcut)
+        => Assert.Equal(shortcut, RideTeleport.ShortcutWins(direct, via, climb, radius, mounted));
+
+    [Fact]
+    public void MovingDuringPreparationCanCancelAShortcut()
+    {
+        Assert.True(RideTeleport.ShortcutWins(810, 240, 0, 15, true));
+        Assert.False(RideTeleport.ShortcutWins(500, 240, 0, 15, true));
+        Assert.False(RideTeleport.ShortcutWins(180, 240, 0, 15, true));
+    }
+
     [Fact]
     public void OnlyChangingMapsRequiresTheWholeCorrectionWindow()
     {
@@ -76,6 +99,13 @@ public sealed class RideTeleportTests
     [InlineData("Don't take the next teleport")]
     [InlineData("Next flag will bait the bots")]
     [InlineData("Bot check incoming")]
+    [InlineData("Skip my next flag")]
+    [InlineData("Don't go to the next link")]
+    [InlineData("Hold the next teleport")]
+    [InlineData("The next link is a detour")]
+    [InlineData("Next flag will be off-route")]
+    [InlineData("Detour incoming")]
+    [InlineData("Next link is not our train stop")]
     public void WarningBeforeTheNextPinConsumesOnlyTheBaitAndItsCopies(string text)
     {
         var calls = new RideCalls();
@@ -94,6 +124,8 @@ public sealed class RideTeleportTests
     [InlineData("Please do not pull early")]
     [InlineData("The train is headed to Living Memory")]
     [InlineData("Next mark!")]
+    [InlineData("The next link is our train stop")]
+    [InlineData("Hold pulls at the next flag")]
     [InlineData("There are lots of bots on this server")]
     public void NormalDirectionsDoNotBlockABarePin(string text)
     {
@@ -101,6 +133,16 @@ public sealed class RideTeleportTests
         Assert.False(pin.Withdrawn);
         Assert.True(RideSafety.CanTravel(pin.Decide(Pin, RankSignal.None, true, true)));
         Assert.Null(RideTeleport.BlockReason(Plan, ExpansionKind.DT, RideStop.Approach, false));
+    }
+
+    [Fact]
+    public void DetourOnThePinDoesNotAlsoSkipTheNextRealStop()
+    {
+        var calls = new RideCalls();
+        Assert.True(calls.Link(Lead, Now, "Next link is a detour", Pin).Withdrawn);
+        var next = calls.Link(Lead, Now.AddSeconds(1), "Next mark", Pin with { Zone = 1191 });
+        Assert.False(next.Withdrawn);
+        Assert.Equal(RankSignal.None, next.Signal);
     }
 
     [Theory]

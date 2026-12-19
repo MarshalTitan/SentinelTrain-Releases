@@ -180,7 +180,11 @@ internal sealed class LinkReview
 
 internal sealed class RideCalls
 {
-    private static readonly Regex Next = Pattern(@"\b(?:ignore|skip|disregard|do not follow|don['’]?t follow)\s+(?:the\s+)?next\b");
+    private static readonly Regex Next = Pattern(
+        @"\b(?:(?:ignore|skip|disregard|avoid|(?:do not|don['’]?t)\s+(?:follow|take|click|use|go to))\s+(?:(?:the|my|our|this)\s+)?next"
+        + @"|(?:hold|cancel)\s+(?:the\s+)?next\s+(?:tp|teleport|link|flag|pin)"
+        + @"|next(?:\s+(?:one|link|flag|pin|map|stop|tp|teleport|coords?))?\s+(?:(?:is|will be)\s+)?(?:an?\s+)?(?:detour|side trip|off[ -]?route|not (?:a |our |the )?train stop)"
+        + @"|detour\s+(?:next|incoming|coming up))\b");
     private static readonly Regex Withdraw = Pattern(@"\b(?:ignore|disregard|bait(?:ing|ed)?|trick(?:ing|ed)?|troll(?:ing)?|fake|decoy|mislink(?:ed)?|misflag(?:ged)?|wrong (?:one|spot|map|link|flag|coords?|coordinates)|scratch that|(?:do not|don['’]?t) (?:follow|go|tp|teleport|travel)|skip(?:ping)?\s+(?:this|that|the|next))\b");
     private static readonly Regex NonDestination = Pattern(@"\b(?:not (?:the |our )?(?:last|next|final) mark|(?:that|it) was (?:the |our )?(?:last|final) mark|(?:last|final) zone|(?:already |was |is |mark |it['’]s )(?:dead|down|killed|defeated)|dead|killed|defeated|no mark here|test (?:link|flag)|cancel(?:led|ed)?)\b");
     private static readonly Regex SCall = Pattern(@"\b(?:s[ -]?ranks?|rank[ -]?ss?|s (?:detour|up|spawn)|detour|ss[ -]?rank)\b|(?:^|\s)ss?(?:$|\s|:)");
@@ -224,8 +228,9 @@ internal sealed class RideCalls
     internal bool Speak(RideSpeaker speaker, DateTime now, string text, RankSignal named = RankSignal.None,
         uint nameId = 0, bool allowFinalMark = true)
     {
-        var withdraw = Withdraw.IsMatch(text) || RideTeleport.Warning(text);
-        var next = Next.IsMatch(text) || (withdraw && RideTeleport.WarnsNext(text));
+        var next = Next.IsMatch(text);
+        var withdraw = next || Withdraw.IsMatch(text) || RideTeleport.Warning(text);
+        next |= withdraw && RideTeleport.WarnsNext(text);
         var hint = Rank(text) | named;
         // An A-rank question or party request cannot confirm a shared spawn. Keep negative warnings.
         if (ConductorEvidence.IsChatter(text))
@@ -302,7 +307,7 @@ internal sealed class RideCalls
         var state = For(speaker, now);
         var review = new LinkReview
         {
-            Withdrawn = now <= state.IgnoreUntil || Withdraw.IsMatch(text) || RideTeleport.Warning(text)
+            Withdrawn = now <= state.IgnoreUntil || Next.IsMatch(text) || Withdraw.IsMatch(text) || RideTeleport.Warning(text)
                 || NonDestination.IsMatch(text) || RideTeleport.NonTrainLink(text)
                 || (TrainEndPhrases.Find(text) != null && !ConductorEvidence.CallsFinalMark(text)
                     && !ConductorEvidence.CallsNextMark(text)),
@@ -328,7 +333,9 @@ internal sealed class RideCalls
         state.LastSite = site;
         state.LastLink = now;
         state.LastReview = review;
-        state.IgnoreUntil = Next.IsMatch(text) ? now + NextWindow : default;
+        // A warning on a pin applies to that pin. Only a separate direction
+        // arms a future veto. The review above carries it to duplicate posts.
+        state.IgnoreUntil = default;
         state.HintUntil = default;
         if (state.Recent.Count >= 32) state.Recent.RemoveAt(0);
         state.Recent.Add((review, now));
