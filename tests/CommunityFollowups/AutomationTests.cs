@@ -64,6 +64,23 @@ public sealed class AutomationTests
     }
 
     [Fact]
+    public async Task RefusedLeaseCannotDispatchAndCancellationKeepsOwnershipUntilCleanup()
+    {
+        int released = 0;
+        var runner = new Automation { ClaimActivity = () => false, ReleaseActivity = () => released++ };
+        var task = new FrameTask();
+        Assert.Throws<InvalidOperationException>(() => runner.Start(task));
+        Assert.False(runner.Running);
+        runner.ClaimActivity = () => true;
+        runner.Start(task);
+        runner.Stop();
+        Assert.Equal(0, released);
+        await Svc.Framework.Pending.Dequeue()();
+        Assert.Equal(1, released);
+        Assert.False(task.Started.Task.IsCompleted);
+    }
+
+    [Fact]
     public async Task RideContinuesOnTheFrameworkSchedulerAfterWaitingForAFrame()
     {
         var framework = Svc.Framework;

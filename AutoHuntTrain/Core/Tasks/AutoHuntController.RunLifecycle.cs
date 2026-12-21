@@ -29,11 +29,13 @@ internal sealed partial class AutoHuntController
         var faulted = ReferenceEquals(session, owningSession) && owningSession.EndedWithFault;
         if (faulted && !owningSession.CompletedByStopCondition && TryAutoResumeAfterFault(owningSession))
         {
+            Plugin.Signal(SentinelCore.Diagnostics.SignalKind.Recovery);
             return;
         }
 
         if (faulted)
         {
+            Plugin.Signal(SentinelCore.Diagnostics.SignalKind.WorkflowFailed);
             ECommons.DalamudServices.Svc.Chat.PrintError($"{AhtConstants.LogPrefix} The ride stopped on an unexpected error. The log has the details.");
         }
 

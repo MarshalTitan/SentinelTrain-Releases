@@ -284,8 +284,17 @@ internal sealed partial class AutoHuntController
         if (ending is not null)
         {
             ending.Outcome ??= RideOutcome.Stopped;
-            ReleaseHelpers();
-            AbandonTravel();
+            if (!wasPaused)
+            {
+                ReleaseHelpers();
+                AbandonTravel();
+            }
+            else
+            {
+                // Pause already released movement. A different plugin may own it now.
+                Plugin.Instance.Configuration.ClearPendingRide();
+                Plugin.Instance.Configuration.ClearPendingJourney();
+            }
             if (endListing)
             {
                 Plugin.Instance.PartyFinderListing.RequestEnd("the ride was stopped");

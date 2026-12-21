@@ -30,6 +30,12 @@ internal sealed class AutoGoto(uint territoryId, Vector3 destination) : AutoComm
             return;
         }
 
+        if (NativeWorkflowPeers.BlockingReason() is { } reason)
+        {
+            Svc.Chat.PrintError($"{AhtConstants.LogPrefix} Cannot travel: {reason}.");
+            return;
+        }
+
         if (arguments.Length == 0)
         {
             Svc.Chat.PrintError(Usage);

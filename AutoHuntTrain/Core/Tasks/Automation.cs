@@ -67,15 +67,36 @@ internal sealed class Automation
     public AutoTask? CurrentTask { get; private set; }
     public bool Running => CurrentTask is not null;
 
+    internal Func<bool>? ClaimActivity { get; set; }
+    internal Action? ReleaseActivity { get; set; }
+    private int outstanding;
+
     public void Start(AutoTask task, Action? onCompleted = null)
     {
         if (CurrentTask is not null) throw new InvalidOperationException("Another Sentinel Train task is running.");
+        if (ClaimActivity?.Invoke() == false) throw new InvalidOperationException("Another Sentinel activity is running.");
         CurrentTask = task;
-        task.Run(() =>
+        outstanding++;
+        void Release()
         {
             if (ReferenceEquals(CurrentTask, task)) CurrentTask = null;
-            onCompleted?.Invoke();
-        });
+            if (--outstanding == 0) ReleaseActivity?.Invoke();
+        }
+        try
+        {
+            task.Run(() =>
+            {
+                // Keep the lease until cancellation and movement cleanup have unwound.
+                if (ReferenceEquals(CurrentTask, task)) CurrentTask = null;
+                try { onCompleted?.Invoke(); }
+                finally { Release(); }
+            });
+        }
+        catch
+        {
+            Release();
+            throw;
+        }
     }
 
     public void Stop()

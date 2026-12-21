@@ -19,6 +19,8 @@ internal static class NativeWorkflowPeers
 
     public static string? BlockingReason()
     {
+        if (SentinelCore.SentinelActivityLease.CurrentOwner is not ("" or "SentinelTrain"))
+            return "another Sentinel activity is in progress";
         var installed = Svc.PluginInterface.InstalledPlugins;
         foreach (var (name, gate) in peers)
         {
