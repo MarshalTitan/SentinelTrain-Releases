@@ -65,17 +65,63 @@ internal static class Themes
 
     public static string IdAt(int index) => choices[Math.Clamp(index, 0, choices.Length - 1)].Id;
 
+    public static string Effective(string local) => !Appearance.Managed ? local :
+        Appearance.Resolve(Obsidian.Theme) switch { 0 => "classic", 1 => DefaultId, _ => ObsidianId };
+
+    // Adapt the shared appearance to the train's existing Glasswork controls. The
+    // Sentinel shell paints the glass layer once, with no capture per row or card.
+    private static Look SharedLook(ThemeSpec theme)
+    {
+        static Glasswork.Color Rgb(uint value) => new(((value >> 16) & 255) / 255f,
+            ((value >> 8) & 255) / 255f, (value & 255) / 255f, 1);
+        bool light = ThemeSpec.Contrast(theme.Background, 0) > ThemeSpec.Contrast(theme.Background, 0xffffff);
+        var look = (light ? Look.NeutralLight() : Look.NeutralDark())
+            .WithAccent(Rgb(theme.Accent))
+            .WithStatusColors(Rgb(theme.Success), Rgb(theme.Warning), Rgb(theme.Error), Rgb(theme.Secondary));
+        look.Name = theme.Name;
+        look.Background = Rgb(theme.Background);
+        look.SecondaryBackground = Rgb(theme.Card);
+        look.TertiaryBackground = Rgb(theme.Hover);
+        look.Label = Rgb(theme.Text);
+        look.SecondaryLabel = look.TertiaryLabel = Rgb(theme.Subtext);
+        look.OnAccent = Rgb(ThemeSpec.Contrast(theme.Accent, 0) > ThemeSpec.Contrast(theme.Accent, 0xffffff)
+            ? 0x101115u : 0xffffffu);
+        look.Link = look.FocusRing = Rgb(theme.Accent);
+        look.ToggleOn = Rgb(theme.Toggle);
+        look.ToggleOff = Rgb(theme.Border);
+        look.Separator = look.PanelBorder = Rgb(theme.Border);
+        look.PanelBorderWidth = theme.BorderWidth;
+        look.ControlRadius = look.RadiusSmall = theme.Radius * .7f;
+        look.RadiusMedium = theme.Radius;
+        look.RadiusLarge = theme.Radius * 1.4f;
+        look.ReduceMotion = !theme.Motion || Plugin.PluginInterface.UiBuilder.ShouldUseReducedMotion;
+        look.ReduceTransparency = !theme.Effects;
+        return look;
+    }
+
     public static void Apply(GlassworkHost host, string id, bool light)
     {
-        var choice = choices[IndexOf(id)];
-        var look = light ? choice.Light() : choice.Dark();
+        var choice = choices[IndexOf(Effective(id))];
+        var look = Appearance.Managed ? SharedLook(Appearance.Current) : light ? choice.Light() : choice.Dark();
         MatchControlText(look.Type);
         KeepOffMonoFace(look.Type, choice.Name);
         host.Look = look;
         UsesGlass = look.PanelMaterial.IsGlass;
         GlassAmount = look.GlassAmount;
         IsLight = look.IsLight;
-        Styling.Use(choice.Id == "grindless" && !light ? Palette.Grindless() : Palette.From(look));
+        var palette = choice.Id == "grindless" && !light ? Palette.Grindless() : Palette.From(look);
+        if (Appearance.Managed)
+        {
+            var theme = Appearance.Current;
+            float alpha = theme.Effects ? theme.CardOpacity : 1f;
+            palette.WindowBg.W = theme.Effects ? theme.WindowOpacity : 1f;
+            palette.Surface0 = look.SecondaryBackground.ToVector4();
+            palette.Surface2 = look.TertiaryBackground.ToVector4();
+            palette.CardBg = palette.Surface0 with { W = alpha };
+            palette.CardBgHover = palette.Surface2 with { W = alpha };
+            palette.BorderDim = look.PanelBorder.ToVector4();
+        }
+        Styling.Use(palette);
     }
 
     // Glasswork sizes its text from a fixed type scale while the window's own text follows Dalamud's font size, so

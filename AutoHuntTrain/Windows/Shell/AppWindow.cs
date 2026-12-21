@@ -125,7 +125,7 @@ public sealed class AppWindow : Window, IDisposable
 
     public override void PreDraw()
     {
-        obsidian = plugin.Configuration.Theme == Themes.ObsidianId;
+        obsidian = Themes.Effective(plugin.Configuration.Theme) == Themes.ObsidianId;
         chrome = Styling.PushChrome(Vector2.Zero);
         if (obsidian) designScope = ObsidianStyle.Push(plugin.Configuration.Design, DesignFonts);
         bodyFont = Fonts.PushBody();

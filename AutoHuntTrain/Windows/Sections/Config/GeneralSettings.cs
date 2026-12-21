@@ -38,6 +38,16 @@ internal static class GeneralSettings
 
     private static void DrawThemeGroup(Configuration configuration)
     {
+        if (Appearance.Managed)
+        {
+            ImGui.TextUnformatted(Appearance.Caption);
+            if (ImGui.Button("Use local Train appearance"))
+            {
+                Appearance.ChooseLocal(-1);
+                Plugin.Instance.ApplyTheme();
+            }
+            return;
+        }
         if (Gw.BeginSection(Loc.T(L.Settings.GroupTheme)))
         {
             Gw.BeginRow(Loc.T(L.Settings.Theme), default, "##aht_general_theme");

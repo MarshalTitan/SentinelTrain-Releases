@@ -1,4 +1,5 @@
 using Dalamud.Bindings.ImGui;
+using SentinelCore.UI;
 using Dalamud.Interface.Utility;
 using Dalamud.Interface.Utility.Raii;
 
@@ -14,9 +15,11 @@ internal static class Motion
     private static readonly Dictionary<int, float> values = new();
     private static readonly Dictionary<int, Switch> switches = new();
 
-    public static bool Reduced => Plugin.PluginInterface.UiBuilder.ShouldUseReducedMotion;
+    public static bool Reduced => Plugin.PluginInterface.UiBuilder.ShouldUseReducedMotion ||
+        Appearance.Managed && !Appearance.Current.Motion;
+    private static float Speed => Appearance.Managed ? Appearance.Current.Speed : 1f;
 
-    public static float DeltaTime => MathF.Min(ImGui.GetIO().DeltaTime, 0.05f);
+    public static float DeltaTime => MathF.Min(ImGui.GetIO().DeltaTime, 0.05f) * Speed;
 
     public static int Key(string id) => unchecked((int)ImGui.GetID(id));
 
@@ -48,7 +51,7 @@ internal static class Motion
     {
         if (Reduced) return 1f;
         var elapsed = Environment.TickCount64 - startedTick - delayMs;
-        return EaseOutCubic(Math.Clamp(elapsed / durationMs, 0f, 1f));
+        return EaseOutCubic(Math.Clamp(elapsed * Speed / durationMs, 0f, 1f));
     }
 
     public static float Transition(int key, bool state, float durationMs = SwitchMs) => Transition(key, state ? 1 : 0, durationMs);

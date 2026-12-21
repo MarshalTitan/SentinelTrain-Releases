@@ -26,6 +26,7 @@ using System.Globalization;
 using System.IO;
 using System.Threading.Tasks;
 using SentinelCore.Diagnostics;
+using Appearance = SentinelCore.UI.Appearance;
 
 namespace AutoHuntTrain;
 
@@ -52,6 +53,8 @@ public sealed class Plugin : IDalamudPlugin
 
     // Only allowlisted transitions leave this plugin. Never pass a conductor, chat, location or target.
     private readonly SentinelCore.UI.SentinelSignals signals;
+    private readonly IDisposable appearance;
+    private SentinelCore.UI.ThemeSpec? appliedAppearance;
     internal static void Signal(SignalKind kind) => Instance?.signals?.Emit(kind);
 
     internal Configuration Configuration { get; }
@@ -123,6 +126,7 @@ public sealed class Plugin : IDalamudPlugin
         };
         Flags.Posted += Controller.NoteSpendingFlag;
         workflowCoordination = new Core.Ipc.WorkflowCoordination(this);
+        appearance = Appearance.Attach(PluginInterface, "SentinelTrain");
         Fonts.Initialize(PluginInterface.UiBuilder, PluginDirectory, ThemeTextScale);
         GlassworkHost = new GlassworkHost(PluginInterface, Svc.Log);
         GlassworkHost.Glass.PointerLight = false;
@@ -167,6 +171,7 @@ public sealed class Plugin : IDalamudPlugin
         Configuration.SaveIfPending();
 
         WindowSystem.RemoveAllWindows();
+        appearance.Dispose();
         appWindow.Dispose();
         GlassworkHost.Dispose();
         Fonts.Dispose();
@@ -192,12 +197,14 @@ public sealed class Plugin : IDalamudPlugin
         ECommonsMain.Dispose();
     }
 
-    private float ThemeTextScale => Configuration.Theme == Themes.ObsidianId ? Configuration.Design.TextScale : 1f;
+    private float ThemeTextScale => Appearance.Managed ? Appearance.Current.TextScale :
+        Configuration.Theme == Themes.ObsidianId ? Configuration.Design.TextScale : 1f;
 
     public void ApplyTheme()
     {
         Fonts.SetTextScale(ThemeTextScale);
         Themes.Apply(GlassworkHost, Configuration.Theme, Configuration.LightTheme);
+        appliedAppearance = Appearance.Managed ? Appearance.Current : null;
     }
 
     public void OnLanguageChanged()
@@ -320,6 +327,9 @@ public sealed class Plugin : IDalamudPlugin
     // Glasswork's widgets read the frame the host opens, so every window draws between its begin and end.
     private void OnDraw()
     {
+        // Glasswork caches its Look. Rebuild only on a committed IPC change.
+        if (!ReferenceEquals(appliedAppearance, Appearance.Managed ? Appearance.Current : null))
+            ApplyTheme();
         Themes.SyncTextScale(GlassworkHost);
         GlassworkHost.BeginFrame();
         WindowSystem.Draw();
