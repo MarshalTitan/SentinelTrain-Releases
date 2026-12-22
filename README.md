@@ -5,7 +5,15 @@ Sentinel Train is an independent Dalamud API 15 hunt-train plugin maintained by 
 Based on Auto Hunt Train by XeldarAlz  
 https://gitlab.com/grindless/ffxiv-autohunttrain
 
-## Plugin status · 0.1.0.21
+## Public project and release 0.1.0.25
+
+[SentinelTrain-Releases](https://github.com/MarshalTitan/SentinelTrain-Releases) is the canonical source and distribution project. Develop here on `main`. Each published `vX.Y.Z.W` tag identifies the commit that produced both release ZIPs. Keep the same Sentinel Dalamud feed and plugin identity for updates.
+
+Expand **History → Hunting performance** to compare monitored journeys. Train records the start and destination in 100-yalm cells in local ride history. Timings compare at most the 15 most recent prior credits between matching cells for each method. Each method needs three samples. The quicker method appears only for a difference of at least five seconds and 15 percent. Transfers, unobserved travel, interrupted routes and unresolved marks are excluded from the comparison. A teleport request followed by loading is observational evidence and does not establish its precise cost. Old records without cells retain the zone estimate. Clearing history removes the measurements. None of these estimates change travel, combat or conductor logic.
+
+The performance panel also breaks down reports, arrivals, tags, credits and observed misses, with a link to the closest retained Rewind event. Rewind and Hub are optional.
+
+## Plugin status
 
 Open Plugins with `/strain deps` to see which helpers are loaded and which features need them. Emerald rows show loaded plugins. Red rows name a missing or disabled requirement. Optional helpers stay neutral.
 
@@ -169,3 +177,28 @@ The complete corresponding release source and build instructions accompany publi
 For installation, enable the [Sentinel catalog](https://raw.githubusercontent.com/MarshalTitan/Sentinel/main/repo.json) and search for **Sentinel Train** in `/xlplugins`. Open `/strain deps` to see the ride helpers.
 
 For a Windows source build, clone recursively, install .NET SDK 10.0.403 and the API 15.0.4.2 developer references. Run `.github/scripts/Prepare-SentinelCore.ps1`, `dotnet restore SentinelTrain.sln --locked-mode` and `dotnet build SentinelTrain.sln -c Release --no-restore`. The Actions workflow pins the exact Dalamud download. The source ZIP also includes the pinned ECommons submodule and sources for the bundled Core and Glasswork libraries.
+
+### Rebuild a specific version
+
+Use Git, PowerShell 7 and the pinned Windows SDK and references above. For example, to reproduce this release from the public tag, run the following commands in PowerShell.
+
+```powershell
+git clone --recurse-submodules --branch v0.1.0.25 https://github.com/MarshalTitan/SentinelTrain-Releases.git
+Set-Location SentinelTrain-Releases
+./.github/scripts/Verify-Source.ps1
+./.github/scripts/Prepare-SentinelCore.ps1
+dotnet restore SentinelTrain.sln --locked-mode
+./.github/scripts/Prepare-SentinelCore.ps1 -VerifyOnly -AssetsPath AutoHuntTrain/obj/project.assets.json
+dotnet build SentinelTrain.sln -c Release --no-restore
+dotnet test tests/CommunityFollowups/CommunityFollowups.csproj -c Release --no-build
+foreach ($name in 'InstanceCalls', 'MarkLanding', 'RelayTemplate') {
+    dotnet run --project "tests/$name/$name.csproj" -c Release
+    if ($LASTEXITCODE) { throw "Check failed for $name" }
+}
+```
+
+Use the attached source ZIP for an export with dependency sources. GitHub's automatic source snapshot omits submodule contents. The manual checkout validation above requires Git metadata. The ordinary build and tests also work from the complete source export. Compilation requires the pinned public packages and .NET references. Reproducing the code and dependency inputs does not guarantee identical ZIP timestamps.
+
+### Release requirements
+
+Commit implementation, tests, build scripts, dependency pins, attributed resources and the new version together. Run the Windows validation and packaging jobs on a `work/` branch. Publish the same tree from `main` after review. Verify both release ZIPs, compare `SOURCE_COMMIT.txt` to the tag, and only then advance `repo.json` and the central catalog. Preserve every existing tag. Keep local configurations, logs, personal screenshots and credentials out of the repository and both archives.

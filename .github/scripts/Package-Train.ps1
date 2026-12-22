@@ -24,6 +24,9 @@ foreach ($name in 'Name','Author','InternalName','DalamudApiLevel') {
 foreach ($path in 'Images/Icon.png','Fonts/NotoSans-Medium-Latin.ttf','Fonts/OFL-NotoSans.txt','Localization/en.json','notices/Glasswork-MIT.txt') {
   if (!(Test-Path -LiteralPath (Join-Path $stage $path) -PathType Leaf)) { throw "Missing $path" }
 }
+if ($env:GITHUB_SHA -notmatch '^[0-9a-f]{40}$' -or (git rev-parse HEAD) -cne $env:GITHUB_SHA) { throw 'Invalid release SHA' }
+if (git status --porcelain --untracked-files=no) { throw 'Build changed committed source' }
+[IO.File]::WriteAllText((Join-Path $stage 'SOURCE_COMMIT.txt'),$env:GITHUB_SHA,[Text.Encoding]::ASCII)
 $zip = Join-Path $ArtifactsDirectory 'SentinelTrain.zip'
 [IO.Compression.ZipFile]::CreateFromDirectory($stage,$zip,[IO.Compression.CompressionLevel]::Optimal,$false)
 $verified = [IO.Compression.ZipFile]::OpenRead($zip)
@@ -41,11 +44,13 @@ function Export-Source([string]$Checkout, [string]$Revision, [string]$Destinatio
   Expand-Archive -LiteralPath $archive -DestinationPath $Destination -Force
 }
 Export-Source '.' $env:GITHUB_SHA $source
-Export-Source 'ECommons' '26d30b9ec14c3d3c18e335a9e4c7a5421dd134db' (Join-Path $source 'ECommons')
+[IO.File]::WriteAllText((Join-Path $source 'SOURCE_COMMIT.txt'),$env:GITHUB_SHA,[Text.Encoding]::ASCII)
+$pins = Get-Content sentinelcore-packages.json -Raw | ConvertFrom-Json
+Export-Source 'ECommons' (git rev-parse HEAD:ECommons) (Join-Path $source 'ECommons')
 $core = Join-Path $env:RUNNER_TEMP 'release-core'
 $glass = Join-Path $env:RUNNER_TEMP 'release-glasswork'
-git clone --quiet --depth=1 --branch v0.9.0.0 https://github.com/MarshalTitan/SentinelCore.git $core
-if ($LASTEXITCODE -or (git -C $core rev-parse HEAD) -ne '3e722cb14cd21d6bb6d54fc1a49f1d8255c5f775') { throw 'Core source mismatch' }
+git clone --quiet --depth=1 --branch $pins.release https://github.com/MarshalTitan/SentinelCore.git $core
+if ($LASTEXITCODE -or (git -C $core rev-parse HEAD) -ne $pins.commit) { throw 'Core source mismatch' }
 git clone --quiet --depth=1 --branch v0.1.0-beta.3 https://gitlab.com/grindless/ffxiv-glasswork.git $glass
 if ($LASTEXITCODE -or (git -C $glass rev-parse HEAD) -ne '77d598d25231d914fe26b603215eb64f6f78679e') { throw 'Glasswork source mismatch' }
 Export-Source $core HEAD (Join-Path $source 'third_party_sources/SentinelCore')
@@ -53,4 +58,8 @@ Export-Source $glass HEAD (Join-Path $source 'third_party_sources/Glasswork')
 $srcZip = Join-Path $ArtifactsDirectory "SentinelTrain-$version-source.zip"
 # ZipFile includes dot-directories containing the build scripts.
 [IO.Compression.ZipFile]::CreateFromDirectory($source,$srcZip,[IO.Compression.CompressionLevel]::Optimal,$false)
+foreach ($entry in 'SOURCE_COMMIT.txt','SentinelTrain.sln','AutoHuntTrain/SentinelTrain.csproj','AutoHuntTrain/Plugin.cs',
+ 'ECommons/ECommons/ECommons.csproj','.github/scripts/Verify-Source.ps1','tests/CommunityFollowups/HuntPerformanceTests.cs') {
+  if (!(Test-Path -LiteralPath (Join-Path $source $entry) -PathType Leaf)) { throw "Missing exported source $entry" }
+}
 foreach ($archive in $zip,$srcZip) { Get-FileHash $archive -Algorithm SHA256 }

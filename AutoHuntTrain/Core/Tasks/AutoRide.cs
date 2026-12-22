@@ -1174,6 +1174,16 @@ internal sealed partial class AutoRide : AutoCommon
     private async Task FollowFlag(FlagPost flag)
     {
         var leg = session.BeginTrip(flag.TerritoryId, flag.PostedAtUtc);
+        try
+        {
+            if (Svc.ClientState.IsLoggedIn && !Svc.Condition[ConditionFlag.BetweenAreas] &&
+                !Svc.Condition[ConditionFlag.BetweenAreas51] && Svc.Objects.LocalPlayer is { } player)
+            {
+                var position = player.Position;
+                leg.RecordCells(Svc.ClientState.TerritoryType, position.X, position.Z, flag.WorldX, flag.WorldZ);
+            }
+        }
+        catch { /* The journey still runs when a position is unavailable. */ }
         try { await FollowFlagCore(flag); }
         finally { session.CloseTrip(leg); }
     }

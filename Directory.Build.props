@@ -1,11 +1,11 @@
 <Project>
   <PropertyGroup>
-    <Version>0.1.0.24</Version>
+    <Version>0.1.0.25</Version>
     <Authors>MarshalTitan</Authors>
     <Copyright>Copyright (c) 2026 Xeldar Alz and MarshalTitan</Copyright>
-    <PackageProjectUrl>https://github.com/MarshalTitan/SentinelTrain</PackageProjectUrl>
+    <PackageProjectUrl>https://github.com/MarshalTitan/SentinelTrain-Releases</PackageProjectUrl>
     <PackageLicenseExpression>AGPL-3.0-or-later</PackageLicenseExpression>
-    <RepositoryUrl>https://github.com/MarshalTitan/SentinelTrain</RepositoryUrl>
+    <RepositoryUrl>https://github.com/MarshalTitan/SentinelTrain-Releases</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
   </PropertyGroup>
   <PropertyGroup Condition="'$(GITHUB_ACTIONS)' == 'true'">

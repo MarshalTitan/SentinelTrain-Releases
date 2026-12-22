@@ -34,6 +34,7 @@ internal sealed class HistoryPage
     private readonly string?[] mountNames = new string?[HuntMounts.Count];
     private readonly CachedText[] mountTooltips = new CachedText[HuntMounts.Count];
     private readonly CachedText[] counterTexts = new CachedText[HuntMounts.CounterCount];
+    private readonly PerformanceView performance = new();
     private bool confirmClear;
     private CachedText finishedText;
     private CachedText perRideText;
@@ -52,11 +53,7 @@ internal sealed class HistoryPage
 
         if (ImGui.CollapsingHeader("Hunting performance"))
         {
-            var runs = history.Records;
-            var legs = runs.SelectMany(r=>r.Legs??[]).Take(500).ToArray();
-            PerformanceView.Draw(Plugin.PluginInterface,"SentinelTrain",legs,
-                $"Saved rides · {runs.Sum(r=>r.ObservedReports)} conductor reports · {runs.Sum(r=>r.ValidReports)} valid · {runs.Sum(r=>r.MarksCredited)} total credits. Breakdown covers up to 500 monitored flag journeys. Tags use enemy list observations.",
-                $"Observed wallet gains · Allied {runs.Sum(r=>r.AlliedSeals)} · Centurio {runs.Sum(r=>r.CenturioSeals)} · nuts {runs.Sum(r=>r.Nuts)}");
+            performance.Draw(Plugin.PluginInterface, "SentinelTrain", history);
         }
         DrawLifetime(totals, history.Revision);
         Styling.VSpace(14f);

@@ -23,6 +23,9 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.403'
+      - name: Verify editable project, attribution and dependency pins
+        shell: pwsh
+        run: ./.github/scripts/Verify-Source.ps1
       - name: Install the pinned Dalamud 15.0.4.2 reference assemblies
         shell: pwsh
         run: |
@@ -63,7 +66,7 @@ jobs:
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
       - name: Package the tested Windows assembly and corresponding source
-        if: github.repository == 'MarshalTitan/SentinelTrain-Releases' && github.ref == 'refs/heads/main'
+        if: github.repository == 'MarshalTitan/SentinelTrain-Releases'
         shell: pwsh
         run: ./.github/scripts/Package-Train.ps1 -ArtifactsDirectory (Join-Path $env:RUNNER_TEMP 'train-release')
       - uses: actions/upload-artifact@v4
@@ -110,4 +113,8 @@ jobs:
           mkdir downloaded
           gh release download "$tag" -D downloaded
           for asset in release-assets/*.zip; do cmp "$asset" "downloaded/$(basename "$asset")"; done
+          for archive in downloaded/*.zip; do
+            [[ "$(unzip -p "$archive" SOURCE_COMMIT.txt | tr -d '\r\n')" == "$GITHUB_SHA" ]]
+          done
           if [[ "$(gh release view "$tag" --json isDraft --jq .isDraft)" == true ]]; then gh release edit "$tag" --draft=false; fi
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq .object.sha)" == "$GITHUB_SHA" ]]
