@@ -50,6 +50,14 @@ internal sealed class HistoryPage
             : Loc.Plural(L.History.Summary, history.Records.Count, Formatting.Elapsed(totals.Duration), totals.MarksPerHour.ToString("F1", Loc.Culture));
         PageHeader.Draw(Loc.T(L.History.Title), subtitle);
 
+        if (ImGui.CollapsingHeader("Hunting performance"))
+        {
+            var runs = history.Records;
+            var legs = runs.SelectMany(r=>r.Legs??[]).Take(500).ToArray();
+            PerformanceView.Draw(Plugin.PluginInterface,"SentinelTrain",legs,
+                $"Saved rides · {runs.Sum(r=>r.ObservedReports)} conductor reports · {runs.Sum(r=>r.ValidReports)} valid · {runs.Sum(r=>r.MarksCredited)} total credits. Breakdown covers up to 500 monitored flag journeys. Tags use enemy list observations.",
+                $"Observed wallet gains · Allied {runs.Sum(r=>r.AlliedSeals)} · Centurio {runs.Sum(r=>r.CenturioSeals)} · nuts {runs.Sum(r=>r.Nuts)}");
+        }
         DrawLifetime(totals, history.Revision);
         Styling.VSpace(14f);
 

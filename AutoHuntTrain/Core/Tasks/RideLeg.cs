@@ -162,7 +162,10 @@ internal sealed partial class RideLeg(FlagPost flag, string label, bool alreadyB
         var shortcut = Faster(distance) && MayCast();
         Diag($"{label}: {(shortcut ? "teleport shortcut" : "direct flight")}, {distance:F0}m here, {landing.CostMeters:F0}m from {landing.Aetheryte.Name} before travel overhead.");
         if (shortcut)
+        {
+            AutoHuntSession.TeleportAttempt();
             await TeleportToAetheryte(territoryId, landing.Aetheryte, $"{label}-shortcut", MayCast);
+        }
     }
 
     // Called by the normal movement stop condition. Do not interrupt an ongoing
@@ -279,6 +282,7 @@ internal sealed partial class RideLeg(FlagPost flag, string label, bool alreadyB
                 if (await HumanDelay(HumanAction.Teleport, label) && MayLeave())
                 {
                     // Revalidate after preparation, at the cast, on a retry and before an aethernet hop.
+                    AutoHuntSession.TeleportAttempt();
                     reached = await TeleportToTerritory(territoryId, flat, $"{label}-teleport", TeleportWatchdogMs,
                         mayDepart: MayLeave);
                 }
@@ -375,6 +379,7 @@ internal sealed partial class RideLeg(FlagPost flag, string label, bool alreadyB
             return;
         }
 
+        AutoHuntSession.TeleportAttempt();
         await TeleportToAetheryte(territoryId, aetheryte, $"{label}-aetheryte");
     }
 

@@ -20,6 +20,9 @@ public sealed class RunRecord
     public bool CrossedDataCenter { get; set; }
     public RideOutcome? Outcome { get; set; }
 
+    public int ObservedReports { get; set; }
+    public int ValidReports { get; set; }
+    public List<HuntLeg> Legs { get; set; } = [];
     public int MarksCredited { get; set; }
     public int AlliedSeals { get; set; }
     public int CenturioSeals { get; set; }

@@ -765,6 +765,7 @@ internal sealed partial class AutoRide : AutoCommon
             return;
         }
 
+        session.ObservedReports++;
         Plugin.Signal(SignalKind.ReportReceived);
         var heard = post;
         post = WithRequestedInstance(heard);
@@ -798,6 +799,7 @@ internal sealed partial class AutoRide : AutoCommon
             return;
         }
 
+        session.ValidReports++;
         Plugin.Signal(SignalKind.Validated);
         DropHeldFlagBefore(post);
         NoteFlagAgainstInstanceRequest(heard, post);
@@ -1171,6 +1173,13 @@ internal sealed partial class AutoRide : AutoCommon
 
     private async Task FollowFlag(FlagPost flag)
     {
+        var leg = session.BeginTrip(flag.TerritoryId, flag.PostedAtUtc);
+        try { await FollowFlagCore(flag); }
+        finally { session.CloseTrip(leg); }
+    }
+
+    private async Task FollowFlagCore(FlagPost flag)
+    {
         NoteFirstFlag(flag);
         var zoneName = TerritoryNames.Of(flag.TerritoryId);
         var label = $"leg#{++legCount}";
@@ -1245,6 +1254,19 @@ internal sealed partial class AutoRide : AutoCommon
 
         if (!ReachedFlag(leg, completed, label, zoneName))
         {
+            if (session.Journey is {} route && !CancelToken.IsCancellationRequested &&
+                (!completed || leg.Outcome != RideLegOutcome.Cancelled))
+            {
+                route.Missed=true;
+                route.Evidence=leg.Outcome switch
+                {
+                    RideLegOutcome.ZoneUnreached => "Transfer incomplete",
+                    RideLegOutcome.InstanceUnreached => "Incorrect instance",
+                    RideLegOutcome.FlagUnreached => "Navigation incomplete",
+                    RideLegOutcome.Faulted => "Route error",
+                    _ => "Travel timeout"
+                };
+            }
             Plugin.Signal(SignalKind.TravelFailed);
             DropInstanceRequestAfterLeg(leg, flag);
             session.LastSettledFlagAtUtc = flag.PostedAtUtc;
@@ -1255,6 +1277,7 @@ internal sealed partial class AutoRide : AutoCommon
         arrivedFlag = flag;
         hasArrivedFlag = true;
         CountFlag(flag);
+        session.Journey?.Arrive(DateTime.UtcNow,null);
         progress.SetRidePhase(RidePhase.AtFlag);
         Plugin.Signal(SignalKind.Arrived);
         Status = $"At the flag in {zoneName}";
@@ -1328,7 +1351,21 @@ internal sealed partial class AutoRide : AutoCommon
         progress.SetRidePhase(RidePhase.Engaging);
         Plugin.Signal(SignalKind.CombatStarted);
         Diag($"{label}: engaging {name} (rank {mark.Rank}, {PullText(mark)}) {mark.Sighting.DistanceToHitbox:F0}m away, {SecondsSince(arrivedAtMs)}s after arriving");
+        session.Watched = mark.Sighting.GameObjectId;
         var outcome = await FightSightedMark(mark, territoryId);
+        if (session.Journey is {} route)
+        {
+            route.Credited = outcome == MarkOutcome.Killed;
+            route.Missed = outcome is MarkOutcome.KillsNotCounted or MarkOutcome.Died or MarkOutcome.Unreachable or MarkOutcome.CombatUnavailable;
+            route.Evidence = outcome switch
+            {
+                MarkOutcome.Died => "Character death",
+                MarkOutcome.CombatUnavailable => "Dependency unavailable",
+                MarkOutcome.Unreachable => "Navigation failure",
+                MarkOutcome.KillsNotCounted => route.Tagged ? "Credit not counted" : "No observed tag",
+                _ => ""
+            };
+        }
         Plugin.Signal(SignalKind.CombatEnded);
         var seconds = SecondsSince(arrivedAtMs);
         if (outcome != MarkOutcome.Killed)
@@ -1491,6 +1528,8 @@ internal sealed partial class AutoRide : AutoCommon
     {
         var name = HuntMarkRegistry.NameOf(mark.NameId);
         var position = mark.Sighting.Position;
+        if (session.Journey is {} leg && MarkFinder.TryReadHealth(mark.Sighting, out var hp))
+            leg.Arrive(DateTime.UtcNow, 100d * hp);
         progress.SetMark(TrainMark.Flagged(mark.NameId, territoryId, position.X, position.Z));
         Diag($"{label}: {name} (rank {mark.Rank}) in view {mark.Sighting.DistanceToHitbox:F0}m away, {PullText(mark)}");
         return $"Waiting for {name} to reach 95% HP";

@@ -16,6 +16,42 @@ internal sealed class WorkflowCoordination : IDisposable
     private readonly Plugin owner;
     private readonly SentinelCore.SentinelActivityLease lease = new("SentinelTrain");
     private readonly WorkflowPort port;
+    private readonly PlanningPort planning;
+
+    private IEnumerable<ActivityOffer> Offers()
+    {
+        if (owner.Controller.Running || owner.Controller.QueuedTrain is not {} next ||
+            !Svc.ClientState.IsLoggedIn || !ExternalPlugins.AllRequiredReady()) yield break;
+        var wait=(next.EarliestStartAtUtc-DateTime.UtcNow).TotalMinutes;
+        if (wait is < -15 or > 240) yield break;
+        var runs=owner.History.Records.Where(r=>r.Finished && !r.IsSRank && r.DurationSeconds>0)
+            .Take(12).Select(r=>r.DurationSeconds).Order().ToArray();
+        var minutes=runs.Length>=2?Math.Clamp((int)Math.Ceiling(runs[runs.Length/2]/60),1,240):30;
+        var reason=wait>0?$"Queued departure in about {Math.Ceiling(wait)} minutes.":"Queued train is due.";
+        yield return new("Hunt","Join a queued hunt train",reason+(runs.Length>=2?" Based on recent ride times.":" Default duration estimate."),
+            "Potential hunt currency and mark credit",minutes,Urgency:wait<=10?90:60,Value:60,
+            DeadlineUtc:wait>0?new DateTimeOffset(next.EarliestStartAtUtc).ToUnixTimeSeconds():0);
+    }
+
+    private bool RestoreDisplay(string json,bool apply)
+    {
+        try
+        {
+            using var doc=System.Text.Json.JsonDocument.Parse(json);
+            var root=doc.RootElement;
+            if (root.EnumerateObject().Count()!=2) return false;
+            var autoShow=root.GetProperty("AutoShowOnLogin").GetBoolean();
+            var drag=root.GetProperty("DragWindowFromAnywhere").GetBoolean();
+            if (apply)
+            {
+                owner.Configuration.AutoShowOnLogin=autoShow;
+                owner.Configuration.DragWindowFromAnywhere=drag;
+                owner.Configuration.Save();
+            }
+            return true;
+        }
+        catch { return false; }
+    }
     private readonly ICallGateProvider<string>? summary;
     private readonly ICallGateProvider<bool> busy;
 
@@ -37,6 +73,9 @@ internal sealed class WorkflowCoordination : IDisposable
             || plugin.Controller.SpendingBreak || Automation.Instance.Running
             || plugin.ConductorBoard.Active || plugin.PartyFinderListing.Busy
             || plugin.Configuration.PendingJourney is not null || plugin.Configuration.PendingRide is not null);
+        planning = new(Svc.PluginInterface, "SentinelTrain", Offers,
+            snapshot:()=>System.Text.Json.JsonSerializer.Serialize(new {owner.Configuration.AutoShowOnLogin,owner.Configuration.DragWindowFromAnywhere}),
+            restore:RestoreDisplay);
         port = new(Svc.PluginInterface, "SentinelTrain", Read, Control);
         Automation.Instance.ClaimActivity = lease.TryAcquire;
         Automation.Instance.ReleaseActivity = lease.Release;
@@ -116,6 +155,7 @@ internal sealed class WorkflowCoordination : IDisposable
 
     public void Dispose()
     {
+        planning.Dispose();
         port.Dispose();
         try { summary?.UnregisterFunc(); } catch { }
         Automation.Instance.ClaimActivity = null;

@@ -345,6 +345,7 @@ public sealed class Plugin : IDalamudPlugin
         PartyFinderListing.Tick();
         ConductorBoard.Tick();
         Controller.Tick();
+        Controller.SessionSnapshot?.Measure();
         MountProgress.Tick();
     }
 

@@ -312,7 +312,7 @@ internal sealed partial class AutoHuntController
 
             var outcome = ending.Outcome ?? (ending.EndedWithFault ? RideOutcome.Faulted : RideOutcome.Stopped);
             // A ride stopped before it did anything is a misclick more often than a ride; any other end is worth a row.
-            if (ending.DidNothing && outcome == RideOutcome.Stopped)
+            if (ending.DidNothing && outcome == RideOutcome.Stopped && ending.Legs.Count == 0)
             {
                 Diag("Run was stopped before doing any work; nothing recorded to history.");
                 return;
@@ -320,6 +320,9 @@ internal sealed partial class AutoHuntController
 
             var record = new RunRecord
             {
+                ObservedReports = ending.ObservedReports,
+                ValidReports = ending.ValidReports,
+                Legs = ending.Legs,
                 StartedAtUtc = ending.StartedAt,
                 EndedAtUtc = DateTime.UtcNow,
                 DurationSeconds = ending.Elapsed.TotalSeconds,

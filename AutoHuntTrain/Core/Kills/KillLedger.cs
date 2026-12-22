@@ -327,6 +327,8 @@ internal sealed unsafe class KillLedger : IDisposable
     {
         var slot = slots[index];
         var onEnemyList = slot.OnEnemyList || IsHater(npc.EntityId);
+        if (onEnemyList && Plugin.Instance?.Controller?.SessionSnapshot is { Journey: {} trip } session &&
+            session.Watched != 0 && slot.GameObjectId == session.Watched) trip.Tagged=true;
         if (IsDown(npc))
         {
             slots[index] = default;

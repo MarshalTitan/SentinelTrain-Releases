@@ -1,9 +1,3 @@
-Hub can follow a configured conductor, pause or resume a ride and stop Train. Hub Stop also suspends automatic joining until you turn it back on in Train. Queued departure times are available to Scheduler. Travel and rides share the activity lease with other Sentinel plugins.
+Expand Hunting performance in History to compare conductor flag journeys by world, data center, expansion, territory or route. Review observed arrival times, mark HP, enemy list participation, credits, missed or unresolved outcomes, sampled movement, load times, deaths and recoveries. Wallet decreases around teleport requests can include unrelated changes. Successful routes inform local travel estimates without changing how the ride is driven.
 
-This update adds shared Sentinel themes. Apply Crystal, Imperial or a custom preset through Hub. Local Train looks are still available.
-
-Open Plugins with `/strain deps` to see which helpers are loaded and which features need them. Emerald rows show loaded plugins. Red rows name a missing or disabled requirement. Optional helpers stay neutral.
-
-Sonar is required for Sonar catch-up or manual S-rank reports when selected. HuntAlerts supplies automatic announcements when auto-join is active. Neither feed blocks local riding or recovery. A loaded BossMod that does not answer still shows its readiness warning.
-
-The page refreshes on plugin changes. Existing settings, installer actions, movement and combat behaviour are unchanged.
+Rewind can open retained events by time. Hub can suggest a queued train and back up window dragging and login display preferences. Existing controls and safety checks remain in charge of the ride.

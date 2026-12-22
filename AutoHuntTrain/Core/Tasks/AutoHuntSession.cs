@@ -9,7 +9,7 @@ namespace AutoHuntTrain.Core.Tasks;
 
 // One run of the controller: the clock, the job, the marks the kill ledger credited, what the wallet gained, and what
 // the ride learned that has to outlive a pause, since every resume builds the ride task afresh.
-public sealed class AutoHuntSession
+public sealed partial class AutoHuntSession
 {
     // Set once an announced ride stands at the train's start, so a resume does not travel there again.
     internal bool ArrivedAtTrain;
