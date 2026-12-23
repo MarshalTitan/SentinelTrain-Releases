@@ -36,11 +36,17 @@ internal static class GeneralSettings
         Gw.EndSection();
     }
 
+    // A shared preset is stored by Appearance. Keep the previous local Glasswork
+    // choice intact so "Use local Train appearance" returns to it.
+    private static readonly string[] ThemeNames = [.. Themes.Names, ThemeSpec.LiquidCrystalName];
+
     private static void DrawThemeGroup(Configuration configuration)
     {
         if (Appearance.Managed)
         {
-            ImGui.TextUnformatted(Appearance.Caption);
+            var layout = Appearance.Resolve(Obsidian.Theme);
+            if (ObsidianStyle.SelectTheme(ref layout))
+                Plugin.Instance.ApplyTheme();
             if (ImGui.Button("Use local Train appearance"))
             {
                 Appearance.ChooseLocal(-1);
@@ -95,13 +101,19 @@ internal static class GeneralSettings
         var selected = Themes.IndexOf(configuration.Theme);
         ImGui.SetNextItemWidth(SettingsControls.ComboWidth * ImGuiHelpers.GlobalScale);
         ImGui.PushID("aht_theme");
-        var changed = Gw.ComboBox(ref selected, Themes.Names);
+        var changed = Gw.ComboBox(ref selected, ThemeNames);
         ImGui.PopID();
         if (!changed)
         {
             return;
         }
 
+        if (selected == Themes.Names.Length)
+        {
+            if (Appearance.ChooseLocal(ThemeSpec.LiquidCrystal))
+                Plugin.Instance.ApplyTheme();
+            return;
+        }
         configuration.Theme = Themes.IdAt(selected);
         configuration.Save();
         Plugin.Instance.ApplyTheme();
