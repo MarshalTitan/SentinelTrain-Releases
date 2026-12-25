@@ -171,7 +171,7 @@ internal static partial class L
         public static readonly LocString RepoHint = new("plugins.repoHint", "Repo: {0}\nLeft-click to open repo URL · right-click to copy");
         public static readonly LocString Footer = new("plugins.footer",
             "Install adds the plugin's source repository to Dalamud and queues an install. If one-click install fails (URL drift, network), right-click a plugin name to copy its repo URL and add it manually via /xlsettings -> Experimental -> Custom Plugin Repositories.");
-        public static readonly LocString PurposeVnavmesh = new("plugins.purpose.vnavmesh", "Pathfinding, flying, and movement to hunt marks.");
+        public static readonly LocString PurposeMappingTheRealm = new("plugins.purpose.mtr", "Pathfinding, flying, and movement to hunt marks.");
         public static readonly LocString PurposeBossMod = new("plugins.purpose.bossMod", "Auto-rotation, targeting, and dodging while fighting marks.");
         public static readonly LocString PurposeLifestream = new("plugins.purpose.lifestream", "World, data center and instance travel to reach the train.");
         public static readonly LocString PurposeHuntAlerts = new("plugins.purpose.huntAlerts", "Hunt train announcements from the community feed.");

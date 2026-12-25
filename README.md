@@ -5,7 +5,13 @@ Sentinel Train is an independent Dalamud API 15 hunt-train plugin maintained by 
 Based on Auto Hunt Train by XeldarAlz  
 https://gitlab.com/grindless/ffxiv-autohunttrain
 
-## Public project and release 0.1.0.25
+## Navigation update in 0.1.1.0
+
+Open `/strain deps` and copy the Puni.sh repository `https://love.puni.sh/ment.json`. Add it to Dalamud, install and enable [MappingTheRealm (MTR) 2.0+](https://github.com/PunishXIV/MappingTheRealm). Train uses native IPC for local navigation and the same saved flight preference, mark validation, catch-up and dismount logic. The Plugins page shows installation, compatibility and readiness. Let a new territory finish loading before retrying. Lifestream still handles the checked aetheryte, aethernet, instance, World and data center transfers. Keep BossMod for combat.
+
+Train reserves movement for an active run, including standalone goto and transfers. Hub pause keeps a pausable ride, while a standalone journey stops. Resume rechecks the current link. If a Lifestream transfer did not immediately report busy or the client reloaded, check it separately after a stop. Please supervise the first runs, especially layered terrain, flight and instance changes.
+
+## Public project and release 0.1.1.0
 
 [SentinelTrain-Releases](https://github.com/MarshalTitan/SentinelTrain-Releases) is the canonical source and distribution project. Develop here on `main`. Each published `vX.Y.Z.W` tag identifies the commit that produced both release ZIPs. Keep the same Sentinel Dalamud feed and plugin identity for updates.
 
@@ -19,7 +25,7 @@ Open Plugins with `/strain deps` to see which helpers are loaded and which featu
 
 Sonar is required for Sonar catch-up or manual S-rank reports when selected. HuntAlerts supplies automatic announcements when auto-join is active. Neither feed blocks local riding or recovery. A loaded BossMod that does not answer still shows its readiness warning.
 
-The page refreshes on plugin changes. Existing settings, installer actions, movement and combat behaviour are unchanged.
+The page refreshes on plugin changes. Saved settings, history and the conductor selection carry forward.
 
 ## Direct flights and detours · 0.1.0.20
 
@@ -168,7 +174,7 @@ On arrival the rider prioritizes the sighted mark over incidental aggro. It chec
 
 The fork has its own settings, commands, icon and combat preset, a Sentinel Modern theme, and optional Hub health and diagnostics. The Train page lists recent regional A-rank death notifications delivered by Sonar, including during a ride. The timestamp records when the client received a report. The in-game chat notification supplies neither a server kill time nor proof of a particular train’s progress.
 
-The task scheduler and movement adapter are independently implemented. Travel uses vnavmesh, Lifestream and the existing train controller. BossMod or a compatible fork provides combat, HuntAlerts supplies train announcements, and Sonar provides regional chat reports. Faloop supplies optional guest catch-up and recent reset data. Run a single hunt controller at a time.
+The task scheduler and movement adapter are independently implemented. Travel uses MappingTheRealm, Lifestream and the existing train controller. BossMod or a compatible fork provides combat, HuntAlerts supplies train announcements, and Sonar provides regional chat reports. Faloop supplies optional guest catch-up and recent reset data. Run a single hunt controller at a time.
 
 The complete corresponding release source and build instructions accompany published builds. The original baseline is available at [GitLab commit d1cc04c](https://gitlab.com/grindless/ffxiv-autohunttrain/-/commit/d1cc04ccbd7e3233443e26695e079d3b7eeb7551). See [license](LICENSE.md), [attribution](NOTICE), [naming policy](TRADEMARK.md) and [third-party notices](THIRD-PARTY-NOTICES.md).
 

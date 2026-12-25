@@ -23,7 +23,7 @@ internal sealed partial class RideLeg
         if (!config.SpreadWaitingPosition || !SafeToWait() || !NativeWorkflowPeers.Idle() || Svc.Objects.LocalPlayer is not { } player) return;
         var cid = Svc.PlayerState.ContentId; var world = Svc.PlayerState.CurrentWorld.RowId;
         var territory = Svc.ClientState.TerritoryType; var instance = LifestreamIPC.Instance.KnownCurrentInstance();
-        var nav = NavmeshIPC.Instance;
+        var nav = TrainNavigation.Instance;
         if (cid == 0 || instance is null || territory != flag.TerritoryId || nav.KnownReady() != true || nav.KnownBusy() != false || !nav.CanFollowExactPath) return;
         var flat = new Vector3(flag.WorldX, player.Position.Y, flag.WorldZ);
         if (nav.NearestPoint(flat, 2, 2) is not { } goal || WaitingSpreadPolicy.Flat(goal, flat) > 2
@@ -44,7 +44,9 @@ internal sealed partial class RideLeg
             if (nav.NearestPoint(candidate, 1, 1) is not { } floor
                 || !WaitingSpreadPolicy.SameFloorCandidate(goal, current.Position, floor, radius) || HostileNearby(floor)) continue;
             var from = current.Position;
-            var query = NavmeshPathfindIPC.Instance.Pathfind(from, floor, fly: false);
+            using var request = CancellationTokenSource.CreateLinkedTokenSource(CancelToken);
+            request.CancelAfter((int)Math.Clamp(deadline - Environment.TickCount64, 1L, 8000L));
+            var query = TrainNavigation.Instance.Pathfind(from, floor, fly: false, request.Token);
             if (query is null) return;
             _ = query.ContinueWith(t => { _ = t.Exception; }, CancellationToken.None,
                 TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);

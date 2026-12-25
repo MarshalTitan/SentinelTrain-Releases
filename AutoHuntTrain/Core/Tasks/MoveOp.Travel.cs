@@ -14,7 +14,7 @@ using SentinelCore.Diagnostics;
 
 namespace AutoHuntTrain.Core.Tasks;
 
-// Routes use vnavmesh and the Lifestream IPC endpoints on the framework thread.
+// Routes use MappingTheRealm and the Lifestream IPC endpoints on the framework thread.
 internal sealed partial class MoveOp
 {
     private const float DefaultArriveMeters = 3f;
@@ -25,7 +25,7 @@ internal sealed partial class MoveOp
     private const float InteractionDistance = 2.5f;
     private const string TalkAddon = "Talk";
 
-    private static NavmeshIPC Navmesh => NavmeshIPC.Instance;
+    private static TrainNavigation Navmesh => TrainNavigation.Instance;
 
     private static IPlayerCharacter? Player => Svc.Objects.LocalPlayer;
 
@@ -43,10 +43,15 @@ internal sealed partial class MoveOp
             await Mount();
         }
 
-        await WaitUntil(() => Navmesh.IsReady() || Navmesh.BuildProgress() >= 0f, "WaitingForNavmesh");
-        await WaitWhile(() => Navmesh.BuildProgress() >= 0f, "BuildingNavmesh");
-        ErrorIf(!Navmesh.IsReady(), "Could not load the navmesh for this zone");
-        await WaitWhile(Navmesh.IsPathfinding, "WaitingForPathfinding");
+        var zone = Svc.ClientState.TerritoryType;
+        var meshDeadline = Environment.TickCount64 + 180_000;
+        while (!Navmesh.IsReady() || Navmesh.Provider.Busy)
+        {
+            if (Zoning || Svc.ClientState.TerritoryType != zone || stopCondition?.Invoke() == true || !CanDepart()) return;
+            Status = "MappingTheRealm · " + Navmesh.Provider.Status;
+            ErrorIf(Environment.TickCount64 >= meshDeadline, Status);
+            await NextFrame(6);
+        }
         CancelToken.ThrowIfCancellationRequested();
 
         if (!CanDepart() || stopCondition?.Invoke() == true) return;
@@ -61,7 +66,7 @@ internal sealed partial class MoveOp
         // Release this operation’s path when it finishes, faults or is cancelled.
         try
         {
-            var fly = Svc.Condition[ConditionFlag.InFlight] || (!takeOff && config.Movement.HasFlag(MovementOptions.Fly) && Control.CanFly);
+            var fly = Svc.Condition[ConditionFlag.InFlight] || (!takeOff && config.Movement.HasFlag(MovementOptions.Fly) && Control.CanFly && Navmesh.Provider.CanFly);
             Plugin.Signal(SignalKind.NavigationRequested);
             ErrorIf(!Navmesh.PathfindAndMoveCloseTo(destination, fly, config.Tolerance ?? DefaultArriveMeters), $"Could not start pathfinding to {destination}");
             Status = $"Moving to {destination}";
@@ -71,7 +76,7 @@ internal sealed partial class MoveOp
                 "Navigate");
             if (stopCondition?.Invoke() == true)
             {
-                // A route query still in flight outlives Stop and would set off walking once it lands.
+                // Stop through the native caller that submitted this leg.
                 await StopPathfinding();
             }
         }
@@ -209,7 +214,10 @@ internal sealed partial class MoveOp
             await NextFrame(2);
         }
         if (!Svc.Condition[ConditionFlag.InFlight])
+        {
+            Navmesh.Provider.Report("TakeoffFailed");
             RunLog.Debug("Ride: takeoff unavailable. Using a ground route to the flag.");
+        }
     }
 
     internal static bool TryMountOnArrival()
@@ -222,8 +230,14 @@ internal sealed partial class MoveOp
         if (PlayerState.Mounted || !CanUseGeneralAction(FlyingMountRouletteGeneralActionId)) return;
         Status = "Mounting";
         Plugin.Signal(SignalKind.MountRequested);
+        var deadline = Environment.TickCount64 + 15_000;
         while (!PlayerState.Mounted)
         {
+            if (Environment.TickCount64 >= deadline || !CanDepart() || Zoning)
+            {
+                Navmesh.Provider.Report("MountFailed");
+                return;
+            }
             CancelToken.ThrowIfCancellationRequested();
             if (!PlayerState.IsBusy) TryGeneralAction(FlyingMountRouletteGeneralActionId);
             await NextFrame(6);
@@ -237,8 +251,14 @@ internal sealed partial class MoveOp
         if (!floorVerified && Svc.Condition[ConditionFlag.InFlight] && Player is { } player && Navmesh.NearestPointReachable(player.Position) is { } ground)
             await Navigate(ground, MovementConfig.Everything, null);
         Status = "Dismounting";
+        var deadline = Environment.TickCount64 + 12_000;
         while (PlayerState.Mounted)
         {
+            if (Environment.TickCount64 >= deadline)
+            {
+                Navmesh.Provider.Report("LandingFailed");
+                Error("Dismount failed. Verify the landing spot before retrying.");
+            }
             CancelToken.ThrowIfCancellationRequested();
             TryGeneralAction(DismountGeneralActionId);
             await NextFrame(3);
@@ -272,7 +292,7 @@ internal sealed partial class MoveOp
         Navmesh.Stop();
     }
 
-    private static void StopOwnedPath() => NavmeshIPC.Instance.Stop();
+    private static void StopOwnedPath() => TrainNavigation.Instance.Stop();
 
     private static bool AddonReady(string addonName) => NpcInteraction.IsAddonReady(addonName);
 }

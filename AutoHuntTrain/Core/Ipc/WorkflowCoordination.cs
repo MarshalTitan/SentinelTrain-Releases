@@ -6,6 +6,7 @@ using AutoHuntTrain.Core.External;
 using Dalamud.Plugin.Ipc;
 using SentinelCore.Ipc;
 using ECommons.DalamudServices;
+using Dalamud.Plugin.Services;
 
 namespace AutoHuntTrain.Core.Ipc;
 
@@ -77,8 +78,10 @@ internal sealed class WorkflowCoordination : IDisposable
             snapshot:()=>System.Text.Json.JsonSerializer.Serialize(new {owner.Configuration.AutoShowOnLogin,owner.Configuration.DragWindowFromAnywhere}),
             restore:RestoreDisplay);
         port = new(Svc.PluginInterface, "SentinelTrain", Read, Control);
-        Automation.Instance.ClaimActivity = lease.TryAcquire;
-        Automation.Instance.ReleaseActivity = lease.Release;
+        Automation.Instance.ClaimActivity = Claim;
+        Automation.Instance.ReleaseActivity = Release;
+        TrainNavigation.Instance.Provider.OnControl = command => navigationCommand = command;
+        Svc.Framework.Update += TickNavigation;
         try
         {
             var provider = Svc.PluginInterface.GetIpcProvider<string>("Sentinel.SentinelTrain.Summary.v1");
@@ -90,6 +93,54 @@ internal sealed class WorkflowCoordination : IDisposable
             summary = provider;
         }
         catch { Plugin.Signal(SignalKind.DependencyFailed); }
+    }
+
+    private string? navigationCommand;
+
+    private bool Claim()
+    {
+        if (!lease.TryAcquire()) return false;
+        if (TrainNavigation.Instance.Provider.Reserve("Hunt train")) return true;
+        lease.Release();
+        return false;
+    }
+
+    private void Release()
+    {
+        LifestreamIPC.Instance.ForgetTrip();
+        TrainNavigation.Instance.Stop();
+        TrainNavigation.Instance.Provider.Release();
+        lease.Release();
+    }
+
+    private void TickNavigation(IFramework framework)
+    {
+        var mtr = TrainNavigation.Instance.Provider;
+        mtr.Tick();
+        LifestreamIPC.Instance.ObserveTrip();
+        var c = owner.Controller;
+        if (navigationCommand is not { } command) return;
+        navigationCommand = null;
+        switch (command)
+        {
+            case "stop": case "cancel":
+                Control("Stop");
+                break;
+            case "pause":
+                if (c.CanPause)
+                {
+                    LifestreamIPC.Instance.Abort();
+                    Control("Pause");
+                }
+                else if (Automation.Instance.Running) Control("Stop");
+                if (mtr.Error.Length != 0) Svc.Chat.PrintError($"{AhtConstants.LogPrefix} MTR · {mtr.Error}");
+                break;
+            case "resume" or "retry" when c.Paused:
+                // Resume rechecks the current conductor link rather than replaying a stale leg.
+                mtr.Reset();
+                Control("Resume");
+                break;
+        }
     }
 
     private WorkflowState Read()
@@ -115,7 +166,7 @@ internal sealed class WorkflowCoordination : IDisposable
         return new(phase, job, step, c.Progress.MarksCredited, c.Progress.ExpectedMarks,
             session is null ? 0 : Math.Max(0, (int)session.Elapsed.TotalSeconds),
             queued is { } next && !c.Running ? Math.Max(0, (int)(next.EarliestStartAtUtc - DateTime.UtcNow).TotalSeconds) : -1,
-            Dependency: "Lifestream · vnavmesh",
+            Dependency: "Lifestream · MappingTheRealm",
             CanStart: phase == "Idle" && available && AutoHuntTrain.Core.Train.Conductor.Current.IsSet,
             CanPause: c.CanPause && !c.Settling, CanResume: c.Paused && available,
             CanStop: c.Running || pending || config.IsAutoJoinActive() || queued.HasValue);
@@ -155,6 +206,8 @@ internal sealed class WorkflowCoordination : IDisposable
 
     public void Dispose()
     {
+        Svc.Framework.Update -= TickNavigation;
+        TrainNavigation.Instance.Dispose();
         planning.Dispose();
         port.Dispose();
         try { summary?.UnregisterFunc(); } catch { }

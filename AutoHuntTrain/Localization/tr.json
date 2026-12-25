@@ -150,7 +150,7 @@
   "plugins.installing": "Kuruluyor…",
   "plugins.repoHint": "Depo: {0}\nSol tık depo adresini açar · sağ tık kopyalar",
   "plugins.footer": "Kur, eklentinin kaynak deposunu Dalamud'a ekler ve kurulumu sıraya alır. Tek tıkla kurulum başarısız olursa (adres değişikliği, ağ), eklenti adına sağ tıklayıp depo adresini kopyalayın ve /xlsettings -> Experimental -> Custom Plugin Repositories üzerinden elle ekleyin.",
-  "plugins.purpose.vnavmesh": "Av hedeflerine yol bulma, uçuş ve hareket.",
+  "plugins.purpose.mtr": "Av hedeflerine yol bulma, uçuş ve hareket.",
   "plugins.purpose.bossMod": "Hedeflerle savaşırken otomatik rotasyon, hedefleme ve kaçınma.",
   "plugins.purpose.lifestream": "Trene ulaşmak için dünya, veri merkezi ve instance geçişleri.",
   "plugins.purpose.huntAlerts": "Topluluk akışından tren duyuruları.",

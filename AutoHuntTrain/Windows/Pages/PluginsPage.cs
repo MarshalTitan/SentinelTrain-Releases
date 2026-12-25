@@ -6,6 +6,8 @@ using AutoHuntTrain.Windows.Components;
 using Dalamud.Bindings.ImGui;
 using ECommons.DalamudServices;
 using SentinelCore.UI;
+using AutoHuntTrain.Core.Ipc;
+using SentinelCore.Navigation;
 using Dalamud.Interface.Utility;
 using System.Numerics;
 using System.Threading;
@@ -87,7 +89,7 @@ internal sealed class PluginsPage : IDisposable
         }
         else if (silent > 0)
         {
-            PageHeader.Draw(Loc.T(L.Plugins.Title), Loc.T(L.Plugins.NotAnsweringStatus), Styling.AccentAmber);
+            PageHeader.Draw(Loc.T(L.Plugins.Title), ExternalPlugins.NavigationWarning ?? Loc.T(L.Plugins.NotAnsweringStatus), Styling.AccentAmber);
         }
         else
         {
@@ -113,7 +115,7 @@ internal sealed class PluginsPage : IDisposable
 
     private static string Purpose(ExternalPlugin plugin) => plugin switch
     {
-        ExternalPlugin.Vnavmesh => Loc.T(L.Plugins.PurposeVnavmesh),
+        ExternalPlugin.MappingTheRealm => Loc.T(L.Plugins.PurposeMappingTheRealm),
         ExternalPlugin.BossMod  => Loc.T(L.Plugins.PurposeBossMod),
         ExternalPlugin.Lifestream => Loc.T(L.Plugins.PurposeLifestream),
         ExternalPlugin.HuntAlerts => Loc.T(L.Plugins.PurposeHuntAlerts),
@@ -135,7 +137,6 @@ internal sealed class PluginsPage : IDisposable
             if (!settings && observed.HasConfigUi) { observed.OpenConfigUi(); return; }
             var command = plugin switch
             {
-                ExternalPlugin.Vnavmesh => "/vnav",
                 ExternalPlugin.Lifestream => "/lifestream",
                 ExternalPlugin.HuntAlerts => settings ? "/huntalerts settings" : "/huntalerts",
                 ExternalPlugin.BossMod => "/vbm",
@@ -199,10 +200,17 @@ internal sealed class PluginsPage : IDisposable
 
         var start = ImGui.GetCursorScreenPos();
         var width = ImGui.GetContentRegionAvail().X;
+        if (plugin == ExternalPlugin.MappingTheRealm)
+        {
+            var mtr = TrainNavigation.Instance.Provider;
+            details.Add("MTR 2.0+ · Puni.sh · " + mtr.Status);
+            if (loaded) label = mtr.Status;
+            secondary = new("Copy repository", true, () => ImGui.SetClipboardText(MtrNavigation.Repository));
+        }
         var description = Purpose(plugin);
         if (!loaded && reason is not null && available) description = reason + " · " + description;
-        if (silent) description = Loc.T(L.Plugins.NotAnsweringStatus);
-        SentinelStatusCard.DrawPlugin(info.InternalName, info.DisplayName, label, loaded, available && reason is not null,
+        if (silent) description = plugin == ExternalPlugin.MappingTheRealm ? "Check MappingTheRealm 2.0+ and native IPC." : Loc.T(L.Plugins.NotAnsweringStatus);
+        SentinelStatusCard.DrawPlugin(info.InternalName, info.DisplayName, label, loaded && !silent, available && reason is not null,
             ObsidianStyle.Active ? ObsidianStyle.Scale : ImGuiHelpers.GlobalScale,
             description, details, primary, secondary);
         var end = new Vector2(start.X + width, ImGui.GetCursorScreenPos().Y);

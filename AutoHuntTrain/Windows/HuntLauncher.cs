@@ -37,7 +37,7 @@ internal static class HuntLauncher
     public static string? Reason(Readiness readiness) => readiness switch
     {
         Readiness.SetupNeeded => Loc.T(L.Train.ReasonInstall),
-        Readiness.NotAnswering => Loc.T(L.Train.ReasonNotAnswering),
+        Readiness.NotAnswering => ExternalPlugins.NavigationWarning ?? Loc.T(L.Train.ReasonNotAnswering),
         Readiness.NoConductor => Loc.T(L.Ride.ReasonPickConductor),
         _ => null,
     };

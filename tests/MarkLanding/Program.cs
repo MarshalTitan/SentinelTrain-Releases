@@ -19,7 +19,7 @@ void Check(bool condition, string name)
 
 TestRide Reset(float islandRadius, bool seededIsland, Vector3 character)
 {
-    var navmesh = NavmeshIPC.Instance;
+    var navmesh = TrainNavigation.Instance;
     navmesh.IslandRadius = islandRadius;
     navmesh.SeededIsland = seededIsland;
     navmesh.SeededFloorY = SeededGroundY;
@@ -60,7 +60,7 @@ Check(await ride.Land(overhead, 0f), "a landing on the spot still lands");
 Check(ride.Flights.Count == 1 && ride.Flights[0].Y == SeededGroundY, "a landing on the spot keeps the seeded floor first, as before");
 
 ride = Reset(islandRadius: 60f, seededIsland: false, overIsland);
-NavmeshIPC.Instance.SeededFloorY = 1000f;
+TrainNavigation.Instance.SeededFloorY = 1000f;
 Check(await ride.Land(markFloor, StandOff), "with no seeded floor anywhere the landing still happens");
 Check(ride.Flights.Count == 1 && ride.Flights[0].Y == markFloor.Y, "with no seeded floor anywhere any floor is taken, as before");
 

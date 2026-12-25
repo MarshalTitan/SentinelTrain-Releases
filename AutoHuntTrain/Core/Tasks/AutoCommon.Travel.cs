@@ -244,7 +244,7 @@ public abstract partial class AutoCommon
                 continue;
             }
 
-            NavmeshIPC.Instance.Stop();
+            TrainNavigation.Instance.Stop();
             Plugin.Signal(SignalKind.Recovery);
             if (await RecoverIfOffMesh(territoryId, target, scope))
             {
@@ -317,7 +317,7 @@ public abstract partial class AutoCommon
             if (Environment.TickCount64 >= nextProgressLogAt)
             {
                 nextProgressLogAt = Environment.TickCount64 + TravelProgressLogMs;
-                Diag($"{scope}: {DistanceTo(target):F0}m to go, navigating {NavmeshIPC.Instance.IsRunning()}, {ConditionTag()}");
+                Diag($"{scope}: {DistanceTo(target):F0}m to go, navigating {TrainNavigation.Instance.IsRunning()}, {ConditionTag()}");
             }
 
             var kind = tracker.Check();
@@ -497,7 +497,7 @@ public abstract partial class AutoCommon
 
         var here = player.Position;
         var aetherytes = ZoneAetherytes.TeleportableIn(territoryId);
-        var navmesh = NavmeshIPC.Instance;
+        var navmesh = TrainNavigation.Instance;
         ZoneAetheryte? connected = null;
         var shortest = float.MaxValue;
         for (var index = 0; index < aetherytes.Length; index++)
@@ -631,7 +631,7 @@ public abstract partial class AutoCommon
         }
 
         var position = player.Position;
-        var navmesh = NavmeshIPC.Instance;
+        var navmesh = TrainNavigation.Instance;
         var step = navmesh.NearestStandablePoint(position, UnstickStepHalfExtentMeters, UnstickStepHalfExtentMeters);
         if (step is null || Vector3.Distance(position, step.Value) < UnstickStepMinMeters)
         {
@@ -649,7 +649,7 @@ public abstract partial class AutoCommon
         await RunCancellable(operation, UnstickStepWatchdogMs, stepScope, StuckDetector.MoveStallAbort(stepScope));
     }
 
-    private static Vector3? SideStep(NavmeshIPC navmesh, Vector3 position, Vector3 target, int stalls)
+    private static Vector3? SideStep(TrainNavigation navmesh, Vector3 position, Vector3 target, int stalls)
     {
         var toward = new Vector2(target.X - position.X, target.Z - position.Z);
         if (toward.LengthSquared() < UnstickStepMinMeters * UnstickStepMinMeters)
@@ -667,7 +667,7 @@ public abstract partial class AutoCommon
     // Data-set spawn points can sit a little inside the terrain or above it; the floor under them is what the pathfinder accepts.
     private Vector3 SnapToFloor(Vector3 destination)
     {
-        var navmesh = NavmeshIPC.Instance;
+        var navmesh = TrainNavigation.Instance;
         var lifted = destination with { Y = destination.Y + SnapLiftMeters };
         var floor = navmesh.PointOnFloor(lifted, allowUnlandable: false, SnapHalfExtentMeters)
             ?? navmesh.PointOnFloor(lifted, allowUnlandable: true, SnapHalfExtentMeters);

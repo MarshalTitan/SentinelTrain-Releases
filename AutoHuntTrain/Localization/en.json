@@ -150,7 +150,7 @@
   "plugins.installing": "Installing…",
   "plugins.repoHint": "Repo: {0}\nLeft-click to open repo URL · right-click to copy",
   "plugins.footer": "Install adds the plugin's source repository to Dalamud and queues an install. If one-click install fails (URL drift, network), right-click a plugin name to copy its repo URL and add it manually via /xlsettings -> Experimental -> Custom Plugin Repositories.",
-  "plugins.purpose.vnavmesh": "Pathfinding, flying, and movement to hunt marks.",
+  "plugins.purpose.mtr": "Pathfinding, flying, and movement to hunt marks.",
   "plugins.purpose.bossMod": "Auto-rotation, targeting, and dodging while fighting marks.",
   "plugins.purpose.lifestream": "World, data center and instance travel to reach the train.",
   "plugins.purpose.huntAlerts": "Hunt train announcements from the community feed.",

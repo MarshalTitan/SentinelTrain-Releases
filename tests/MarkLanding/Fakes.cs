@@ -47,9 +47,9 @@ namespace AutoHuntTrain.Core.Ipc
 {
     // A zone with a seeded floor everywhere at SeededFloorY and, when IslandRadius is above zero, an island around
     // IslandCenter at its height, seeded or not, as the floating island in The Sea of Clouds that the pathfinder never seeded.
-    internal sealed class NavmeshIPC
+    internal sealed class TrainNavigation
     {
-        public static readonly NavmeshIPC Instance = new();
+        public static readonly TrainNavigation Instance = new();
         public float SeededFloorY = -93f;
         public Vector3 IslandCenter = new(0f, 17f, 0f);
         public float IslandRadius;

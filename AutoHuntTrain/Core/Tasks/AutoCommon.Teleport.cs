@@ -86,7 +86,7 @@ public abstract partial class AutoCommon
     // for a hop Lifestream makes, which may end at an aetheryte's menu instead of a cast.
     internal async Task PrepareForTeleport(string scope, bool alwaysDismount = false)
     {
-        NavmeshIPC.Instance.Stop();
+        TrainNavigation.Instance.Stop();
         await FightOffAttackers(scope);
         if (CancelToken.IsCancellationRequested)
         {
@@ -447,7 +447,7 @@ public abstract partial class AutoCommon
         }
 
         var position = player.Position;
-        var navmesh = NavmeshIPC.Instance;
+        var navmesh = TrainNavigation.Instance;
         var landing = Svc.Condition[ConditionFlag.InFlight]
             ? navmesh.PointOnFloor(position, allowUnlandable: false, GroundSearchHalfExtentMeters)
                 ?? navmesh.NearestStandablePoint(position, GroundSearchHalfExtentMeters, GroundSearchHalfExtentMeters)

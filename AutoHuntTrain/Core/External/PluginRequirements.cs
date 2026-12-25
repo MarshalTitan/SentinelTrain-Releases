@@ -2,7 +2,7 @@ namespace AutoHuntTrain.Core.External;
 
 public enum ExternalPlugin
 {
-    Vnavmesh,
+    MappingTheRealm,
     BossMod,
     Lifestream,
     HuntAlerts,
@@ -29,11 +29,11 @@ internal static class PluginRequirements
     public static readonly IReadOnlyDictionary<ExternalPlugin, ExternalPluginInfo> Catalog
         = new Dictionary<ExternalPlugin, ExternalPluginInfo>
     {
-        [ExternalPlugin.Vnavmesh] = new(
-            InternalName: "vnavmesh",
-            DisplayName: "vnavmesh",
-            RepoUrl: "https://puni.sh/api/repository/veyn",
-            Purpose: "Pathfinding, flying, and movement to hunt marks.",
+        [ExternalPlugin.MappingTheRealm] = new(
+            InternalName: "MappingTheRealm",
+            DisplayName: "MappingTheRealm",
+            RepoUrl: "https://love.puni.sh/ment.json",
+            Purpose: "MTR 2.0+ from Puni.sh for local routing, flying and landing.",
             Required: true),
         [ExternalPlugin.BossMod] = new(
             InternalName: "BossMod",

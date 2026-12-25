@@ -4,6 +4,7 @@ using Dalamud.Game.ClientState.Conditions;
 using ECommons.DalamudServices;
 using System.Numerics;
 using System.Threading.Tasks;
+using System.Threading;
 
 namespace AutoHuntTrain.Core.Tasks;
 
@@ -54,7 +55,7 @@ public abstract partial class AutoCommon
 
         var mountable = mountingAllowed && FreeToMount();
         var mounted = Svc.Condition[ConditionFlag.Mounted];
-        var flightAvailable = mountable && FlightAccess.IsAvailableIn(territoryId);
+        var flightAvailable = mountable && FlightAccess.IsAvailableIn(territoryId) && TrainNavigation.Instance.Provider.CanFly;
         var straight = Vector3.Distance(player.Position, destination);
         if (TrainFlight.PreferFlight(flightAvailable, this is RideLeg, groundStalled, straight))
         {
@@ -114,19 +115,23 @@ public abstract partial class AutoCommon
     // The pathfinder needs floor within its own search box at both ends; asking without it only logs an error there.
     private async Task<GroundRoute> ProbeGroundRoute(Vector3 from, Vector3 to)
     {
-        var navmesh = NavmeshIPC.Instance;
+        var navmesh = TrainNavigation.Instance;
         if (navmesh.NearestPoint(from, RouteGoalHalfExtentMeters, RouteGoalHalfExtentMeters) is null
             || navmesh.NearestPoint(to, RouteGoalHalfExtentMeters, RouteGoalHalfExtentMeters) is not { } goal)
         {
             return default;
         }
 
-        var pending = NavmeshPathfindIPC.Instance.Pathfind(from, goal, fly: false);
+        using var request = CancellationTokenSource.CreateLinkedTokenSource(CancelToken);
+        request.CancelAfter(RouteQueryTimeoutMs);
+        var pending = TrainNavigation.Instance.Pathfind(from, goal, fly: false, request.Token);
         if (pending is null)
         {
             return default;
         }
 
+        _ = pending.ContinueWith(t => { _ = t.Exception; }, CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
         var deadline = Environment.TickCount64 + RouteQueryTimeoutMs;
         while (!pending.IsCompleted)
         {
@@ -154,7 +159,9 @@ public abstract partial class AutoCommon
             return default;
         }
 
-        var endIndex = waypoints.Count - 2;
+        // MTR GroundRoutes.Finish can append the requested point after a
+        // projected endpoint. A two-point direct leg has no intermediate point.
+        var endIndex = waypoints.Count == 2 ? 1 : waypoints.Count - 2;
         var length = Vector3.Distance(from, waypoints[0]);
         for (var waypointIndex = 1; waypointIndex <= endIndex; waypointIndex++)
         {
@@ -162,7 +169,7 @@ public abstract partial class AutoCommon
         }
 
         var end = waypoints[endIndex];
-        var shortfall = Vector3.Distance(end, goal);
+        var shortfall = Math.Max(Vector3.Distance(end, goal), Vector3.Distance(waypoints[^1], goal));
         return shortfall > PartialRouteGapMeters
             ? new GroundRoute(GroundRouteKind.Partial, end, length, shortfall)
             : new GroundRoute(GroundRouteKind.Complete, goal, length, 0f);

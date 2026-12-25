@@ -117,9 +117,9 @@ namespace AutoHuntTrain.Core.Travel
 namespace AutoHuntTrain.Core.Ipc
 {
     internal static class NativeWorkflowPeers { public static bool Idle() => !Plugin.Instance.ProviderBusy; }
-    internal sealed class NavmeshIPC
+    internal sealed class TrainNavigation
     {
-        public static NavmeshIPC Instance { get; } = new();
+        public static TrainNavigation Instance { get; } = new();
         public bool? KnownRunning() => Plugin.Instance.NavBusy;
         public bool IsPathfinding() => false;
     }

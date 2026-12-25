@@ -54,9 +54,10 @@ internal sealed class AutoGoto(uint territoryId, Vector3 destination) : AutoComm
             return;
         }
 
-        if (!ExternalPlugins.IsInstalled(ExternalPlugin.Vnavmesh))
+        TrainNavigation.Instance.Provider.Reset();
+        if (!ExternalPlugins.IsReady(ExternalPlugin.MappingTheRealm) || TrainNavigation.Instance.KnownBusy() != false)
         {
-            Svc.Chat.PrintError($"{AhtConstants.LogPrefix} Goto needs the pathfinding plugin listed on the Plugins page.");
+            Svc.Chat.PrintError($"{AhtConstants.LogPrefix} Goto needs MappingTheRealm 2.0+ and idle movement. {TrainNavigation.Instance.Provider.Status}");
             return;
         }
 
@@ -129,8 +130,9 @@ internal sealed class AutoGoto(uint territoryId, Vector3 destination) : AutoComm
             return;
         }
 
-        lifestream.Abort();
-        Svc.Chat.Print($"{AhtConstants.LogPrefix} Goto stopped; Lifestream's travel was aborted with it.");
+        Svc.Chat.Print(lifestream.Abort()
+            ? $"{AhtConstants.LogPrefix} Goto and its Lifestream trip stopped."
+            : $"{AhtConstants.LogPrefix} Goto stopped. Check Lifestream separately for other travel.");
     }
 
     private static void StartPointTrip(string arguments, Automation automation)

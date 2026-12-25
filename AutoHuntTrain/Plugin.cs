@@ -24,7 +24,6 @@ using ECommons.DalamudServices;
 using Glasswork.Dalamud;
 using System.Globalization;
 using System.IO;
-using System.Threading.Tasks;
 using SentinelCore.Diagnostics;
 using Appearance = SentinelCore.UI.Appearance;
 
@@ -36,7 +35,6 @@ public sealed class Plugin : IDalamudPlugin
     private const string ConductorSubcommand = "conductor";
     private const string SnoozeSubcommand = "snooze";
     private const string InjectSubcommand = "inject";
-    private const string NavmeshIpcProviderMarker = "Navmesh.IPCProvider";
     private const uint OpenTrainLinkCommandId = 1;
     // A train's details link carries its announcement id as this plus the id, since a link hands its handler nothing else.
     private const uint TrainDetailsLinkBase = 1_000;
@@ -92,7 +90,6 @@ public sealed class Plugin : IDalamudPlugin
         signals = new(PluginInterface, SignalSource.Train);
 
         ECommonsMain.Init(PluginInterface, this);
-        TaskScheduler.UnobservedTaskException += OnUnobservedTaskException;
 
         Configuration = PluginInterface.GetPluginConfig() as Configuration ?? Configuration.CreateFresh();
         if (Configuration.Migrate())
@@ -163,7 +160,6 @@ public sealed class Plugin : IDalamudPlugin
         PartyFinderListing.Dispose();
         Core.Ipc.DodgeTuning.Release();
         Core.Ipc.PresetMovementPark.Release();
-        TaskScheduler.UnobservedTaskException -= OnUnobservedTaskException;
 
         PluginInterface.UiBuilder.Draw -= OnDraw;
         PluginInterface.UiBuilder.OpenConfigUi -= ToggleConfigUi;
@@ -352,24 +348,6 @@ public sealed class Plugin : IDalamudPlugin
     private static bool HasSubcommand(string arguments, string subcommand)
         => arguments.StartsWith(subcommand, StringComparison.OrdinalIgnoreCase)
         && (arguments.Length == subcommand.Length || char.IsWhiteSpace(arguments[subcommand.Length]));
-
-    // The navmesh plugin answers pathfind IPC on fire-and-forget tasks this plugin never gets a handle to. When one
-    // faults, typically a query issued while the zone mesh is still building, the finalizer would rethrow it as noise.
-    private static void OnUnobservedTaskException(object? sender, UnobservedTaskExceptionEventArgs eventArgs)
-    {
-        if (eventArgs.Observed)
-        {
-            return;
-        }
-
-        if (!eventArgs.Exception.ToString().Contains(NavmeshIpcProviderMarker, StringComparison.Ordinal))
-        {
-            return;
-        }
-
-        eventArgs.SetObserved();
-        RunLog.Debug($"Observed a navmesh IPC task fault: {eventArgs.Exception.GetBaseException().Message}");
-    }
 
     private void InitializeLocalization()
     {

@@ -100,6 +100,7 @@ internal sealed partial class AutoHuntController
 
     public void Start()
     {
+        if (!Running) TrainNavigation.Instance.Provider.Reset();
         if (!CanAcquireRide()) return;
         var state = RideRules.EvaluateCharacter();
         if (state != RideVerdict.Rideable)
@@ -136,6 +137,7 @@ internal sealed partial class AutoHuntController
     // old, so it is checked once more.
     public bool StartRide(Announcement announcement, bool automatic = false)
     {
+        if (!automatic && !Running) TrainNavigation.Instance.Provider.Reset();
         if (!announcement.IsTrain || !CanAcquireRide()) return false;
         var group = announcement.RouteLabel;
         var world = announcement.World;
@@ -352,6 +354,11 @@ internal sealed partial class AutoHuntController
         }
 
         Plugin.Signal(SignalKind.DependencyFailed);
+        if (ExternalPlugins.NavigationWarning is { } warning)
+        {
+            ECommons.DalamudServices.Svc.Chat.PrintError($"{AhtConstants.LogPrefix} {warning}. See /strain deps.");
+            return false;
+        }
         Diag($"Start aborted: BossMod is loaded ({ExternalPlugins.DescribeLoaded(ExternalPlugin.BossMod)}) but its preset calls are not registered.");
         ECommons.DalamudServices.Svc.Chat.PrintError($"{AhtConstants.LogPrefix} Cannot start: BossMod is loaded but not answering. Turn it off and on again in /xlplugins (update it if that does not help), then start again.");
         return false;
@@ -398,8 +405,8 @@ internal sealed partial class AutoHuntController
             return;
         }
 
-        lifestream.Abort();
-        Diag("Stop: Lifestream was busy and its travel was aborted with the ride.");
+        if (lifestream.Abort())
+            Diag("Stopped the Lifestream trip started with the ride.");
     }
 
     // Run completion may read the object table. Keep hand-off on the framework thread.
@@ -442,9 +449,9 @@ internal sealed partial class AutoHuntController
             reason = "the previous task is still finishing";
         else if (Plugin.Instance.PartyFinderListing.Busy)
             reason = "Party Finder is still updating";
-        else if (!Running && ExternalPlugins.IsInstalled(ExternalPlugin.Vnavmesh)
-            && (NavmeshIPC.Instance.KnownRunning() != false || NavmeshIPC.Instance.IsPathfinding()))
-            reason = "vnavmesh is busy or its path status is unavailable";
+        else if (!Running && ExternalPlugins.IsInstalled(ExternalPlugin.MappingTheRealm)
+            && (TrainNavigation.Instance.KnownRunning() != false || TrainNavigation.Instance.IsPathfinding()))
+            reason = ExternalPlugins.NavigationWarning ?? "MappingTheRealm is busy or paused";
         else
             reason = NativeWorkflowPeers.BlockingReason();
 
@@ -464,7 +471,7 @@ internal sealed partial class AutoHuntController
         BossModIPC.Instance.ReleaseMovement();
         DodgeTuning.Release();
         PresetMovementPark.Release();
-        NavmeshIPC.Instance.Stop();
+        TrainNavigation.Instance.Stop();
     }
 }
 

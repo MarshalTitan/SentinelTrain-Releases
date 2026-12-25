@@ -39,7 +39,7 @@ internal static class WaitingSpreadPolicy
             && MathF.Abs(candidate.Y - flag.Y) <= 1.5f && Flat(candidate, flag) is >= 2
             && Flat(candidate, flag) <= Math.Clamp(radius, 3, 12) + 0.5f && Vector3.Distance(from, candidate) <= 30;
 
-    // vnavmesh appends the raw requested destination even to a partial route. The previous waypoint must reach it too.
+    // MTR GroundRoutes.Finish can append a raw request after the floor point. Validate both near a waiting crowd.
     public static bool CompletePath(IReadOnlyList<Vector3>? route, Vector3 from, Vector3 goal)
     {
         if (route is null || route.Count is < 2 or > 128 || !Finite(from) || !Finite(goal)

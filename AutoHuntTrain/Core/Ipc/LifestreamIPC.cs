@@ -76,16 +76,42 @@ internal sealed class LifestreamIPC
 
     public bool IsAvailable => isBusy.HasFunction;
 
+    // Lifestream has no caller-specific abort. Attribute only a trip we
+    // submitted from an observed idle state and immediately saw become busy.
+    // Relog, idle, failed IPC or a released workflow invalidate that evidence.
+    private bool startedTrip;
+
+    private bool MayStartTrip() => !TrainNavigation.Instance.Provider.Blocked &&
+        !TrainNavigation.Instance.Provider.Busy && KnownIdle();
+
+    private bool Submitted(bool accepted)
+    {
+        startedTrip = accepted && IsBusy();
+        return accepted;
+    }
+
+    public void ObserveTrip()
+    {
+        if (startedTrip && (!Svc.ClientState.IsLoggedIn || !IsBusy()))
+            startedTrip = false;
+    }
+
+    public void ForgetTrip() => startedTrip = false;
+
     // False when Lifestream is busy or cannot reach the world; it picks same or cross data center travel itself.
     public bool ChangeWorld(string world)
-        => IpcGate.Invoke(changeWorld.HasFunction, () => changeWorld.InvokeFunc(world), false, ChangeWorldFailed);
+        => MayStartTrip() && Submitted(IpcGate.Invoke(changeWorld.HasFunction, () => changeWorld.InvokeFunc(world), false, ChangeWorldFailed));
 
     // No secondary teleport of Lifestream's own, no notification, no return to the gateway: the journey does the rest.
     public void TeleportAndChangeWorld(string world, bool dataCenterTransfer)
-        => IpcGate.Run(
-            teleportAndChangeWorld.HasAction,
-            () => teleportAndChangeWorld.InvokeAction(world, dataCenterTransfer, null, true, null, false, false),
-            TeleportAndChangeWorldFailed);
+    {
+        if (!MayStartTrip()) return;
+        IpcGate.Run(teleportAndChangeWorld.HasAction, () =>
+        {
+            teleportAndChangeWorld.InvokeAction(world, dataCenterTransfer, null, true, null, false, false);
+            Submitted(true);
+        }, TeleportAndChangeWorldFailed);
+    }
 
     public bool CanVisitSameDataCenter(string world)
         => IpcGate.Invoke(canVisitSameDataCenter.HasFunction, () => canVisitSameDataCenter.InvokeFunc(world), false, CanVisitSameDataCenterFailed);
@@ -94,7 +120,7 @@ internal sealed class LifestreamIPC
         => IpcGate.Invoke(canVisitCrossDataCenter.HasFunction, () => canVisitCrossDataCenter.InvokeFunc(world), false, CanVisitCrossDataCenterFailed);
 
     public bool RideAethernet(uint target)
-        => IpcGate.Invoke(aethernet.HasFunction, () => aethernet.InvokeFunc(target), false, "Lifestream aethernet unavailable");
+        => MayStartTrip() && Submitted(IpcGate.Invoke(aethernet.HasFunction, () => aethernet.InvokeFunc(target), false, "Lifestream aethernet unavailable"));
     public uint ActiveAetheryte()
         => IpcGate.Invoke(activeAetheryte.HasFunction, () => activeAetheryte.InvokeFunc(), 0u, "Lifestream active aetheryte unavailable");
 
@@ -104,11 +130,15 @@ internal sealed class LifestreamIPC
     public bool IsBusy()
         => IpcGate.Invoke(isBusy.HasFunction, isBusyCall, false, IsBusyFailed);
 
-    public void Abort()
-        => IpcGate.Run(abort.HasAction, abortCall, AbortFailed);
+    public bool Abort()
+    {
+        if (!startedTrip) return false;
+        startedTrip = false;
+        return IsBusy() && IpcGate.Invoke(abort.HasAction, () => { abortCall(); return true; }, false, AbortFailed);
+    }
 
     public bool Teleport(uint aetheryteId, byte subIndex)
-        => IpcGate.Invoke(teleport.HasFunction, () => teleport.InvokeFunc(aetheryteId, subIndex), false, TeleportFailed);
+        => MayStartTrip() && Submitted(IpcGate.Invoke(teleport.HasFunction, () => teleport.InvokeFunc(aetheryteId, subIndex), false, TeleportFailed));
 
     // True only next to an aetheryte, outside any menu, with Lifestream idle and its instance switcher enabled.
     public bool CanChangeInstance()
@@ -119,7 +149,14 @@ internal sealed class LifestreamIPC
         => IpcGate.Invoke(numberOfInstances.HasFunction, numberOfInstancesCall, 0, NumberOfInstancesFailed);
 
     public void ChangeInstance(int number)
-        => IpcGate.Run(changeInstance.HasAction, () => changeInstance.InvokeAction(number), ChangeInstanceFailed);
+    {
+        if (!MayStartTrip()) return;
+        IpcGate.Run(changeInstance.HasAction, () =>
+        {
+            changeInstance.InvokeAction(number);
+            Submitted(true);
+        }, ChangeInstanceFailed);
+    }
 
     public int CurrentInstance()
         => IpcGate.Invoke(currentInstance.HasFunction, currentInstanceCall, 0, CurrentInstanceFailed);

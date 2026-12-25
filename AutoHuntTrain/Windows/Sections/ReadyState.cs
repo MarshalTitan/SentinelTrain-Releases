@@ -66,7 +66,7 @@ internal static class ReadyState
         if (!ExternalPlugins.AllRequiredReady())
         {
             return new Info(Kind.SetupNeeded, Styling.AccentRose, Styling.AccentRoseSoft, FontAwesomeIcon.ExclamationTriangle,
-                Loc.T(L.Train.TitleSetupNeeded), Loc.T(L.Train.DetailNotAnswering));
+                Loc.T(L.Train.TitleSetupNeeded), ExternalPlugins.NavigationWarning ?? Loc.T(L.Train.DetailNotAnswering));
         }
 
         // HuntAlerts is required, so past the setup check the feed is loaded and a ride needs no conductor of the player's own.

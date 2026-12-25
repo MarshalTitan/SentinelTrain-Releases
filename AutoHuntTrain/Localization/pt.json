@@ -150,7 +150,7 @@
   "plugins.installing": "Instalando…",
   "plugins.repoHint": "Repositório: {0}\nClique esquerdo para abrir a URL · clique direito para copiar",
   "plugins.footer": "Instalar adiciona o repositório do plugin ao Dalamud e enfileira uma instalação. Se a instalação com um clique falhar (URL alterada, rede), clique com o botão direito no nome do plugin para copiar a URL do repositório e adicione manualmente em /xlsettings -> Experimental -> Custom Plugin Repositories.",
-  "plugins.purpose.vnavmesh": "Busca de rotas, voo e movimento até os alvos.",
+  "plugins.purpose.mtr": "Busca de rotas, voo e movimento até os alvos.",
   "plugins.purpose.bossMod": "Rotação automática, seleção de alvo e esquiva ao lutar contra alvos.",
   "plugins.purpose.lifestream": "Troca de mundo, de data center e de instância para chegar ao trem.",
   "plugins.purpose.huntAlerts": "Anúncios de trens vindos do feed da comunidade.",

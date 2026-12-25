@@ -10,7 +10,7 @@ public abstract partial class AutoCommon : AutoTask
 {
     private const int DelayPollFrames = 2;
     private const int WaitPollFrames = 30;
-    private const int NavmeshPollFrames = 120;
+    private const int NavmeshPollFrames = 12;
 
     protected void Diag(string message, [CallerFilePath] string callerFile = "") => RunLog.Info(message, callerFile);
 
@@ -113,13 +113,14 @@ public abstract partial class AutoCommon : AutoTask
     // After a teleport the destination mesh is still building, and pathfind queries issued now race it and fault.
     protected async Task WaitForNavmeshReady(int timeoutMs, int pollFrames = NavmeshPollFrames)
     {
-        var navmesh = NavmeshIPC.Instance;
+        var navmesh = TrainNavigation.Instance;
         if (navmesh.IsReady())
         {
             return;
         }
 
-        var deadline = Environment.TickCount64 + timeoutMs;
+        var started = Environment.TickCount64;
+        var deadline = started + timeoutMs;
         while (!navmesh.IsReady())
         {
             if (CancelToken.IsCancellationRequested)
@@ -127,17 +128,14 @@ public abstract partial class AutoCommon : AutoTask
                 return;
             }
 
-            if (Environment.TickCount64 >= deadline)
-            {
-                Diag($"WAIT TIMEOUT: navmesh not ready within {timeoutMs / TimeUnits.MillisecondsPerSecond}s; proceeding anyway");
-                return;
-            }
-
             var progress = navmesh.BuildProgress();
-            Status = progress is >= 0f and <= 1f
-                ? $"Please wait, the navmesh is loading ({progress * 100f:F0}%)"
-                : "Please wait, the navmesh is loading…";
-            await NextFrame(pollFrames);
+            if (progress >= 0) deadline = Math.Max(deadline, started + 180_000);
+            if (Environment.TickCount64 >= deadline)
+                throw new InvalidOperationException("MappingTheRealm · " + navmesh.Provider.Status);
+            Status = progress >= 0f
+                ? $"MappingTheRealm mesh loading ({progress * 100f:F0}%)"
+                : "MappingTheRealm · " + navmesh.Provider.Status;
+            await NextFrame(Math.Min(12, pollFrames));
         }
     }
 

@@ -15,11 +15,7 @@ internal static class ConductorReadiness
             if (!before.LoggedIn || before.Character == 0 || before.HomeWorld == 0 || before.World == 0 || !before.Ready
                 || Svc.Condition[ConditionFlag.InCombat] || Svc.Objects.LocalPlayer is not { IsCasting: false }
                 || !NativeWorkflowPeers.Idle()) return false;
-            foreach (var name in new[] { "vnavmesh.Path.IsRunning", "vnavmesh.SimpleMove.PathfindInProgress", "vnavmesh.Nav.PathfindInProgress" })
-            {
-                var gate = Svc.PluginInterface.GetIpcSubscriber<bool>(name);
-                if (!gate.HasFunction || gate.InvokeFunc()) return false;
-            }
+            if (TrainNavigation.Instance.KnownBusy() != false) return false;
             if (Svc.PluginInterface.InstalledPlugins.Any(p => p.IsLoaded && p.InternalName == "Lifestream"))
             {
                 var travel = Svc.PluginInterface.GetIpcSubscriber<bool>("Lifestream.IsBusy");

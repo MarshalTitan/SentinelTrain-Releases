@@ -150,7 +150,7 @@
   "plugins.installing": "Installiert…",
   "plugins.repoHint": "Repo: {0}\nLinksklick öffnet die Repo-URL · Rechtsklick kopiert sie",
   "plugins.footer": "Installieren fügt das Quell-Repository des Plugins zu Dalamud hinzu und startet eine Installation. Wenn die Ein-Klick-Installation fehlschlägt (URL-Änderung, Netzwerk), klicke mit rechts auf einen Plugin-Namen, kopiere die Repo-URL und füge sie manuell über /xlsettings -> Experimental -> Custom Plugin Repositories hinzu.",
-  "plugins.purpose.vnavmesh": "Wegfindung, Fliegen und Bewegung zu Jagdzielen.",
+  "plugins.purpose.mtr": "Wegfindung, Fliegen und Bewegung zu Jagdzielen.",
   "plugins.purpose.bossMod": "Auto-Rotation, Zielerfassung und Ausweichen im Kampf gegen Ziele.",
   "plugins.purpose.lifestream": "Welt-, Datenzentrums- und Instanzwechsel, um den Zug zu erreichen.",
   "plugins.purpose.huntAlerts": "Zugankündigungen aus dem Community-Feed.",

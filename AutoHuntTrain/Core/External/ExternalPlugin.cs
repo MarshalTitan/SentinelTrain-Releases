@@ -5,7 +5,7 @@ namespace AutoHuntTrain.Core.External;
 
 public static class ExternalPlugins
 {
-    private static readonly ExternalPlugin[] all = [ExternalPlugin.Vnavmesh, ExternalPlugin.BossMod, ExternalPlugin.Lifestream, ExternalPlugin.Sonar, ExternalPlugin.HuntAlerts];
+    private static readonly ExternalPlugin[] all = [ExternalPlugin.MappingTheRealm, ExternalPlugin.BossMod, ExternalPlugin.Lifestream, ExternalPlugin.Sonar, ExternalPlugin.HuntAlerts];
 
     public static readonly IReadOnlyDictionary<ExternalPlugin, ExternalPluginInfo> Catalog = PluginRequirements.Catalog;
 
@@ -27,7 +27,15 @@ public static class ExternalPlugins
 
     // A loaded BossMod can still leave its preset calls unregistered, and a ride cannot fight without them.
     public static bool IsAnswering(ExternalPlugin plugin)
-        => plugin != ExternalPlugin.BossMod || BossModIPC.Instance.IsAvailable;
+        => plugin switch
+        {
+            ExternalPlugin.MappingTheRealm => TrainNavigation.Instance.Provider.Compatible,
+            ExternalPlugin.BossMod => BossModIPC.Instance.IsAvailable,
+            _ => true
+        };
+
+    public static string? NavigationWarning => TrainNavigation.Instance.Provider.Compatible
+        ? null : "MappingTheRealm 2.0+ · " + TrainNavigation.Instance.Provider.Status;
 
     public static bool IsReady(ExternalPlugin plugin) => IsInstalled(plugin) && IsAnswering(plugin);
 

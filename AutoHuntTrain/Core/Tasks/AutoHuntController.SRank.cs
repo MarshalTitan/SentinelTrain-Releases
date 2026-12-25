@@ -18,6 +18,7 @@ internal sealed partial class AutoHuntController
 
     public bool StartSRank(Announcement announcement)
     {
+        if (!Running) AutoHuntTrain.Core.Ipc.TrainNavigation.Instance.Provider.Reset();
         if (!CanAcquireRide()) return false;
         var world = announcement.World;
         var creature = announcement.CreatureNameOr("the S rank");

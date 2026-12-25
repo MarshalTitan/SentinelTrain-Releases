@@ -178,7 +178,7 @@ public abstract partial class AutoCommon
     // Null with farthestRejected set means floors were found but all too near; null without it means none answered.
     private static Vector3? FindSRankStaging(in Vector3 target, Vector2 away, out float bearingDegrees, out float? farthestRejected)
     {
-        var navmesh = NavmeshIPC.Instance;
+        var navmesh = TrainNavigation.Instance;
         bearingDegrees = 0f;
         farthestRejected = null;
         for (var distanceIndex = 0; distanceIndex < sRankStagingDistancesMeters.Length; distanceIndex++)
@@ -207,11 +207,11 @@ public abstract partial class AutoCommon
         return null;
     }
 
-    private static Vector3? StagingFloor(NavmeshIPC navmesh, in Vector3 spot, float markHeight)
+    private static Vector3? StagingFloor(TrainNavigation navmesh, in Vector3 spot, float markHeight)
         => FloorBelow(navmesh, spot with { Y = markHeight + SRankStagingFloorLiftMeters })
         ?? FloorBelow(navmesh, spot with { Y = markHeight + SRankStagingHighLiftMeters });
 
-    private static Vector3? FloorBelow(NavmeshIPC navmesh, in Vector3 point)
+    private static Vector3? FloorBelow(TrainNavigation navmesh, in Vector3 point)
         => navmesh.PointOnFloor(point, allowUnlandable: false, SRankStagingFloorHalfExtentMeters)
         ?? navmesh.PointOnFloor(point, allowUnlandable: true, SRankStagingFloorHalfExtentMeters);
 

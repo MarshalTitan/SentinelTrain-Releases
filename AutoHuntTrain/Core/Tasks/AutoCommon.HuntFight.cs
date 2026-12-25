@@ -780,7 +780,7 @@ public abstract partial class AutoCommon
     // of every floor.
     private static Vector3 MarkFloorNear(Vector3 position)
     {
-        var navmesh = NavmeshIPC.Instance;
+        var navmesh = TrainNavigation.Instance;
         return navmesh.NearestStandablePoint(position, MarkFloorHalfExtentMeters, MarkFloorHalfExtentMeters)
             ?? navmesh.PointOnFloor(position with { Y = position.Y + MarkFloorLiftMeters }, allowUnlandable: false, MarkFloorHalfExtentMeters)
             ?? position;

@@ -60,7 +60,7 @@ internal static class StuckDetector
             return false;
         }
 
-        var navmesh = NavmeshIPC.Instance;
+        var navmesh = TrainNavigation.Instance;
         if (!navmesh.IsReady())
         {
             return false;
@@ -113,7 +113,7 @@ internal static class StuckDetector
             var position = player.Position;
             if (anchor is null
                 || Vector3.Distance(anchor.Value, position) > StuckMoveThresholdMeters
-                || NavmeshIPC.Instance.IsBusy()
+                || TrainNavigation.Instance.IsBusy()
                 || IsPositionFrozenLegit())
             {
                 anchor = position;

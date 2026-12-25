@@ -500,7 +500,7 @@ public abstract partial class AutoCommon
             return SnapUnknownHeight(point);
         }
 
-        var navmesh = NavmeshIPC.Instance;
+        var navmesh = TrainNavigation.Instance;
         var lifted = point with { Y = point.Y + MarkHeightHintLiftMeters };
         return navmesh.PointOnFloor(lifted, allowUnlandable: false, MarkHeightSearchHalfExtentMeters)
             ?? navmesh.PointOnFloor(lifted, allowUnlandable: true, MarkHeightSearchHalfExtentMeters)
@@ -509,7 +509,7 @@ public abstract partial class AutoCommon
 
     private static Vector3? SnapUnknownHeight(Vector3 point)
     {
-        var navmesh = NavmeshIPC.Instance;
+        var navmesh = TrainNavigation.Instance;
         var floor = navmesh.HighestFloor(point, allowUnlandable: false, MarkHeightSearchHalfExtentMeters)
             ?? navmesh.HighestFloor(point, allowUnlandable: true, MarkHeightSearchHalfExtentMeters);
         if (floor is not null)

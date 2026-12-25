@@ -150,7 +150,7 @@
   "plugins.installing": "安装中…",
   "plugins.repoHint": "仓库：{0}\n左键打开仓库地址 · 右键复制",
   "plugins.footer": "安装会把插件的源仓库添加到Dalamud并排队安装。如果一键安装失败（地址变更、网络问题），请右键点击插件名复制仓库地址，然后通过 /xlsettings -> Experimental -> Custom Plugin Repositories 手动添加。",
-  "plugins.purpose.vnavmesh": "寻路、飞行以及前往狩猎目标的移动。",
+  "plugins.purpose.mtr": "寻路、飞行以及前往狩猎目标的移动。",
   "plugins.purpose.bossMod": "与目标战斗时的自动循环、选中目标与躲避。",
   "plugins.purpose.lifestream": "切换服务器、数据中心和副本分线以赶上车队。",
   "plugins.purpose.huntAlerts": "来自社区推送的车队公告。",

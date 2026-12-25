@@ -143,7 +143,7 @@ public abstract partial class AutoCommon
 
     private static bool CanDescendHere(Vector3 from, Vector3 around, float standOff)
     {
-        if (LandingFloor(NavmeshIPC.Instance, from, allowUnlandable: false) is not { } floor
+        if (LandingFloor(TrainNavigation.Instance, from, allowUnlandable: false) is not { } floor
             || !DirectlyAbove(from, floor)) return false;
         if (standOff <= LandsOnTheSpot) return GroundDistance.SquaredBetween(around, from) <= 1;
         if (MathF.Abs(floor.Y - around.Y) > LandingSameFloorMeters) return false;
@@ -206,9 +206,9 @@ public abstract partial class AutoCommon
 
         var above = player.Position with { Y = player.Position.Y + LandingBackOffMeters };
         Diag($"{scope}: backing off {LandingBackOffMeters:F0}m upward");
-        NavmeshIPC.Instance.MoveAlong([above], fly: true);
+        TrainNavigation.Instance.MoveAlong([above], fly: true);
         await DelayMs(LandingBackOffMs);
-        NavmeshIPC.Instance.Stop();
+        TrainNavigation.Instance.Stop();
     }
 
     // Each candidate is snapped to the highest floor under it. Landing on the spot takes the spot itself first and then
@@ -216,7 +216,7 @@ public abstract partial class AutoCommon
     // With markFloorFirst, ring spots below the mark's floor sort after every spot on its level.
     private static int FindLandingSpots(Vector3 around, float standOffMeters, Vector3 from, bool allowUnlandable, bool markFloorFirst, Vector3[] spots)
     {
-        var navmesh = NavmeshIPC.Instance;
+        var navmesh = TrainNavigation.Instance;
         var standsOff = standOffMeters > LandsOnTheSpot;
         var found = 0;
         if (!standsOff && LandingFloor(navmesh, around, allowUnlandable) is { } center)
@@ -287,6 +287,6 @@ public abstract partial class AutoCommon
         return false;
     }
 
-    private static Vector3? LandingFloor(NavmeshIPC navmesh, Vector3 point, bool allowUnlandable)
+    private static Vector3? LandingFloor(TrainNavigation navmesh, Vector3 point, bool allowUnlandable)
         => navmesh.PointOnFloor(point with { Y = point.Y + LandingProbeLiftMeters }, allowUnlandable, LandingFloorHalfExtentMeters);
 }

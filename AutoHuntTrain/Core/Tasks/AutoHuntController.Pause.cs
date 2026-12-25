@@ -60,6 +60,7 @@ internal sealed partial class AutoHuntController
 
     public void Resume()
     {
+        if (Paused) AutoHuntTrain.Core.Ipc.TrainNavigation.Instance.Provider.Reset();
         if (SpendingBreak) { ResumeSpendingBreak(); return; }
         ResumeCore();
     }

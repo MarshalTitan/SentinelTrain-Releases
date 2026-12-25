@@ -30,7 +30,7 @@ public abstract partial class AutoCommon
         uint zone = 0, DateTime observed = default, Func<bool>? credited = null)
     {
         BossModIPC.Instance.ClearActive();
-        NavmeshIPC.Instance.Stop();
+        TrainNavigation.Instance.Stop();
         MarkPhase = HuntPhase.Waiting;
         var recovery = new RideRecovery();
         var world = Svc.PlayerState.CurrentWorld.RowId;

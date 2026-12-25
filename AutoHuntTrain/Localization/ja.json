@@ -150,7 +150,7 @@
   "plugins.installing": "導入中…",
   "plugins.repoHint": "リポジトリ: {0}\n左クリックでURLを開く · 右クリックでコピー",
   "plugins.footer": "導入を押すと、プラグインのリポジトリをDalamudに追加して導入を予約します。ワンクリック導入に失敗した場合（URL変更、ネットワークなど）は、プラグイン名を右クリックしてリポジトリURLをコピーし、/xlsettings -> Experimental -> Custom Plugin Repositories から手動で追加してください。",
-  "plugins.purpose.vnavmesh": "経路探索、飛行、討伐対象への移動。",
+  "plugins.purpose.mtr": "経路探索、飛行、討伐対象への移動。",
   "plugins.purpose.bossMod": "討伐対象との戦闘中の自動ローテーション、ターゲット、回避。",
   "plugins.purpose.lifestream": "トレインに向かうためのワールド、データセンター、インスタンスの移動。",
   "plugins.purpose.huntAlerts": "コミュニティのフィードからトレインの告知を受け取ります。",

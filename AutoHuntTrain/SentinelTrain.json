@@ -3,7 +3,7 @@
   "Name": "Sentinel Train",
   "InternalName": "SentinelTrain",
   "Punchline": "Follow hunt trains and monitor regional A-rank reports.",
-  "Description": "Ride announced hunt trains, follow conductor flags and review Sonar A-rank death reports. Based on Auto Hunt Train by XeldarAlz. Open with /strain.",
+  "Description": "Ride announced hunt trains, follow conductor flags and review Sonar A-rank death reports. Based on Auto Hunt Train by XeldarAlz. Open with /strain. Riding requires MappingTheRealm 2.0+ from Puni.sh, Lifestream and BossMod.",
   "ApplicableVersion": "any",
   "RepoUrl": "https://github.com/MarshalTitan/SentinelTrain-Releases",
   "Tags": [
