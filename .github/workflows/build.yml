@@ -12,7 +12,42 @@ permissions:
   contents: read
 
 jobs:
+  verify-public:
+    if: contains(github.event.head_commit.message, '[verify-live]')
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.403'
+      - name: Verify anonymous download and JIT startup against the current API
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = (Get-Content release/version.txt -Raw).Trim()
+          $entry = @(Get-Content repo.json -Raw | ConvertFrom-Json)[0]
+          $url = "https://github.com/MarshalTitan/SentinelTrain-Releases/releases/download/v$version/SentinelTrain.zip"
+          if ($entry.AssemblyVersion -ne $version -or $entry.TestingAssemblyVersion -ne $version -or
+              $entry.DownloadLinkInstall -cne $url -or $entry.DownloadLinkUpdate -cne $url -or
+              $entry.DownloadLinkTesting -cne $url) { throw 'Manifest/version mismatch' }
+          $release = gh api "repos/$env:GITHUB_REPOSITORY/releases/tags/v$version" | ConvertFrom-Json
+          $asset = @($release.assets | Where-Object name -eq 'SentinelTrain.zip')
+          Invoke-WebRequest $url -OutFile package.zip
+          if ($release.draft -or $asset.Count -ne 1 -or "sha256:$((Get-FileHash package.zip).Hash)" -ne $asset[0].digest) {
+            throw 'Public release file mismatch'
+          }
+          Expand-Archive package.zip -DestinationPath stage
+          if ((Get-Content stage/SOURCE_COMMIT.txt -Raw).Trim() -cne $release.target_commitish) { throw 'Source mismatch' }
+          Invoke-WebRequest 'https://raw.githubusercontent.com/goatcorp/dalamud-distrib/ab5a79e4759de309924415f2c11ebb7a3f870793/latest.zip' -OutFile api.zip
+          if ((Get-FileHash api.zip).Hash -ne '180f92091ce4860db43f8033e3a33c614d6bf57bd1cb6a9f8d1de1b5ee6a114b') { throw 'Dalamud API checksum mismatch' }
+          Expand-Archive api.zip -DestinationPath api
+          dotnet run -c Release --project tests/Runtime -- stage api $version
+
   build:
+    if: "!contains(github.event.head_commit.message, '[verify-live]')"
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
@@ -26,12 +61,13 @@ jobs:
       - name: Verify editable project, attribution and dependency pins
         shell: pwsh
         run: ./.github/scripts/Verify-Source.ps1
-      - name: Install the pinned Dalamud 15.0.4.2 reference assemblies
+      - name: Install the pinned Dalamud 15.0.5.0 reference assemblies
         shell: pwsh
         run: |
           $refs = Join-Path $env:APPDATA 'XIVLauncher/addon/Hooks/dev'
-          $zip = Join-Path $env:RUNNER_TEMP 'dalamud-15.0.4.2.zip'
-          Invoke-WebRequest 'https://raw.githubusercontent.com/goatcorp/dalamud-distrib/a30a47dbb11dbab750bacf8d9a647801d1b9efad/latest.zip' -OutFile $zip
+          $zip = Join-Path $env:RUNNER_TEMP 'dalamud-15.0.5.0.zip'
+          Invoke-WebRequest 'https://raw.githubusercontent.com/goatcorp/dalamud-distrib/ab5a79e4759de309924415f2c11ebb7a3f870793/latest.zip' -OutFile $zip
+          if ((Get-FileHash $zip).Hash -ne '180f92091ce4860db43f8033e3a33c614d6bf57bd1cb6a9f8d1de1b5ee6a114b') { throw 'Dalamud API checksum mismatch' }
           Expand-Archive -LiteralPath $zip -DestinationPath $refs
           (Get-Item (Join-Path $refs 'Dalamud.dll')).VersionInfo | Select-Object FileVersion, ProductVersion
       - name: Prepare pinned SentinelCore packages
