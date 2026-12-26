@@ -151,11 +151,61 @@ internal sealed class PluginsPage : IDisposable
         Svc.Chat.PrintError($"[Sentinel Train] {name} did not open. Check its status in /xlplugins.");
     }
 
+    private void DrawNavigationCard(ExternalPluginInfo info, IExposedPlugin? observed, string? reason)
+    {
+        const ExternalPlugin plugin = ExternalPlugin.MappingTheRealm;
+        var dependency = MtrDependency.From(observed, available);
+        var provider = TrainNavigation.Instance.Provider;
+        var hasProviderStatus = dependency.Current && provider.Enabled && provider.Version == dependency.Version?.ToString();
+        var description = Purpose(plugin);
+        if (dependency.Guidance.Length > 0) description += " " + dependency.Guidance;
+        var details = new List<string> { reason ?? Loc.T(L.Plugins.Optional) };
+        if (dependency.Version is { } version) details.Add("Installed version: " + version);
+
+        SentinelCardAction? primary = null;
+        SentinelCardAction? secondary = null;
+        if (dependency.ShowRepository)
+        {
+            var installing = PluginInstaller.IsInstalling(plugin);
+            primary = new(installing ? Loc.T(L.Plugins.Installing) : Loc.T(L.Plugins.Install),
+                !installing, () =>
+                {
+                    // A disabled copy could have arrived since the last inventory refresh.
+                    Interlocked.Exchange(ref dirty, 1);
+                    RefreshInventory();
+                    if (MtrDependency.From(inventory.GetValueOrDefault(plugin), available).ShowRepository)
+                        _ = PluginInstaller.Install(plugin);
+                });
+            secondary = new(dependency.ActionLabel!, true, () => MtrDependency.CopyRepository(Plugin.PluginInterface));
+        }
+        else if (dependency.Installed)
+        {
+            primary = new(dependency.ActionLabel!, true, () => MtrDependency.OpenSettings(Plugin.PluginInterface));
+            if (dependency.Current && observed is { HasMainUi: true, HasConfigUi: true })
+                secondary = new("Open", true, () => OpenWindow(plugin, observed, false));
+        }
+
+        var start = ImGui.GetCursorScreenPos();
+        var width = ImGui.GetContentRegionAvail().X;
+        SentinelStatusCard.DrawPlugin(info.InternalName, info.DisplayName, hasProviderStatus ? provider.Status : dependency.Status,
+            dependency.Current && (!hasProviderStatus || provider.Compatible), dependency.Known && reason is not null,
+            ObsidianStyle.Active ? ObsidianStyle.Scale : ImGuiHelpers.GlobalScale,
+            description, details, primary, secondary);
+        if (dependency.ShowRepository && ImGui.IsWindowHovered() && ImGui.IsMouseClicked(ImGuiMouseButton.Right) &&
+            ImGui.IsMouseHoveringRect(start, new Vector2(start.X + width, ImGui.GetCursorScreenPos().Y)))
+            MtrDependency.CopyRepository(Plugin.PluginInterface);
+    }
+
     private void DrawCard(ExternalPlugin plugin, Configuration settings)
     {
         var info = ExternalPlugins.Catalog[plugin];
         var observed = inventory.GetValueOrDefault(plugin);
         var reason = PluginRequirements.For(plugin, settings);
+        if (plugin == ExternalPlugin.MappingTheRealm)
+        {
+            DrawNavigationCard(info, observed, reason);
+            return;
+        }
         var loaded = observed?.IsLoaded == true;
         var silent = loaded && !ExternalPlugins.IsAnswering(plugin);
         var installing = PluginInstaller.IsInstalling(plugin);
@@ -200,16 +250,9 @@ internal sealed class PluginsPage : IDisposable
 
         var start = ImGui.GetCursorScreenPos();
         var width = ImGui.GetContentRegionAvail().X;
-        if (plugin == ExternalPlugin.MappingTheRealm)
-        {
-            var mtr = TrainNavigation.Instance.Provider;
-            details.Add("MTR 2.0+ · Puni.sh · " + mtr.Status);
-            if (loaded) label = mtr.Status;
-            secondary = new("Copy repository", true, () => ImGui.SetClipboardText(MtrNavigation.Repository));
-        }
         var description = Purpose(plugin);
         if (!loaded && reason is not null && available) description = reason + " · " + description;
-        if (silent) description = plugin == ExternalPlugin.MappingTheRealm ? "Check MappingTheRealm 2.0+ and native IPC." : Loc.T(L.Plugins.NotAnsweringStatus);
+        if (silent) description = Loc.T(L.Plugins.NotAnsweringStatus);
         SentinelStatusCard.DrawPlugin(info.InternalName, info.DisplayName, label, loaded && !silent, available && reason is not null,
             ObsidianStyle.Active ? ObsidianStyle.Scale : ImGuiHelpers.GlobalScale,
             description, details, primary, secondary);

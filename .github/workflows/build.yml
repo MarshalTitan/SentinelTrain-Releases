@@ -92,6 +92,9 @@ jobs:
             if (!(Test-Path (Join-Path $package $file))) { throw "Missing $file" }
           }
           if (Test-Path (Join-Path $package 'clib.dll')) { throw 'Unexpected clib.dll' }
+          $refs = Join-Path $env:APPDATA 'XIVLauncher/addon/Hooks/dev'
+          $version = (Get-Content release/version.txt -Raw).Trim()
+          dotnet run -c Release --project tests/Runtime -- $package $refs $version
       - name: Run upstream tests
         shell: pwsh
         run: |

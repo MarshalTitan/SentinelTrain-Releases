@@ -5,13 +5,13 @@ Sentinel Train is an independent Dalamud API 15 hunt-train plugin maintained by 
 Based on Auto Hunt Train by XeldarAlz  
 https://gitlab.com/grindless/ffxiv-autohunttrain
 
-## Navigation update in 0.1.1.0
+## Navigation in 0.1.1.1
 
-Open `/strain deps` and copy the Puni.sh repository `https://love.puni.sh/ment.json`. Add it to Dalamud, install and enable [MappingTheRealm (MTR) 2.0+](https://github.com/PunishXIV/MappingTheRealm). Train uses native IPC for local navigation and the same saved flight preference, mark validation, catch-up and dismount logic. The Plugins page shows installation, compatibility and readiness. Let a new territory finish loading before retrying. Lifestream still handles the checked aetheryte, aethernet, instance, World and data center transfers. Keep BossMod for combat.
+Open `/strain deps` to check MappingTheRealm readiness. For installed copies, use **Open Settings** and follow any prompts to enable or update the plugin. If it is missing, copy the Puni.sh repository `https://love.puni.sh/ment.json`. Add it to Dalamud, install and enable [MappingTheRealm (MTR) 2.0+](https://github.com/PunishXIV/MappingTheRealm). Train uses native IPC for local navigation and the same saved flight preference, mark validation, catch-up and dismount logic. Let a new territory finish loading before retrying. Lifestream still handles the checked aetheryte, aethernet, instance, World and data center transfers. Keep BossMod for combat.
 
 Train reserves movement for an active run, including standalone goto and transfers. Hub pause keeps a pausable ride, while a standalone journey stops. Resume rechecks the current link. If a Lifestream transfer did not immediately report busy or the client reloaded, check it separately after a stop. Please supervise the first runs, especially layered terrain, flight and instance changes.
 
-## Public project and release 0.1.1.0
+## Public project and release 0.1.1.1
 
 [SentinelTrain-Releases](https://github.com/MarshalTitan/SentinelTrain-Releases) is the canonical source and distribution project. Develop here on `main`. Each published `vX.Y.Z.W` tag identifies the commit that produced both release ZIPs. Keep the same Sentinel Dalamud feed and plugin identity for updates.
 
