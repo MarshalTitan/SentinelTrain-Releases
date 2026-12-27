@@ -1,4 +1,3 @@
-# Sentinel Train 0.1.1.1
+# SentinelTrain 0.1.1.2
 
-- Open `/strain deps` to check MappingTheRealm readiness and open its settings. The card offers installation and the Puni.sh repository only when the plugin is missing.
-- Disabled or outdated copies show the next step in Dalamud. Ride controls, Hub integration and saved settings are unchanged.
+Choose individual settings under Hub → Appearance → Synchronize. Apply 85% text, compact navigation and 80% background without changing the theme or saved layout. The Glasswork palette respects the local theme when only sizes or layout are shared.

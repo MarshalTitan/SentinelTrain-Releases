@@ -130,7 +130,7 @@ public sealed class AppWindow : Window, IDisposable
         if (obsidian) designScope = ObsidianStyle.Push(plugin.Configuration.Design, DesignFonts);
         bodyFont = Fonts.PushBody();
         AdvanceCollapse();
-        var alpha = SentinelWindowOpacity.Normalize(plugin.Configuration.WindowOpacity);
+        var alpha = SentinelWindowOpacity.Normalize(Appearance.Backdrop(plugin.Configuration.WindowOpacity));
         if ((!obsidian || compact) && alpha < 1f) ImGui.SetNextWindowBgAlpha(Styling.WindowBg.W * alpha);
 
         var wasSizeDriven = sizeDriven;
@@ -201,7 +201,7 @@ public sealed class AppWindow : Window, IDisposable
 
     public override void Draw()
     {
-        var opacity = SentinelWindowOpacity.Normalize(plugin.Configuration.WindowOpacity);
+        var opacity = SentinelWindowOpacity.Normalize(Appearance.Backdrop(plugin.Configuration.WindowOpacity));
         if (obsidian && collapse < 0.999f)
         {
             DrawObsidian(opacity);

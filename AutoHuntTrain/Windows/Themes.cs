@@ -65,7 +65,7 @@ internal static class Themes
 
     public static string IdAt(int index) => choices[Math.Clamp(index, 0, choices.Length - 1)].Id;
 
-    public static string Effective(string local) => !Appearance.Managed ? local :
+    public static string Effective(string local) => !Appearance.Managed || Appearance.Current.LocalTheme ? local :
         Appearance.Resolve(Obsidian.Theme) switch { 0 => "classic", 1 => DefaultId, _ => ObsidianId };
 
     // Adapt the shared appearance to the train's existing Glasswork controls. The
@@ -102,7 +102,7 @@ internal static class Themes
     public static void Apply(GlassworkHost host, string id, bool light)
     {
         var choice = choices[IndexOf(Effective(id))];
-        var look = Appearance.Managed ? SharedLook(Appearance.Current) : light ? choice.Light() : choice.Dark();
+        var look = Appearance.Managed && !Appearance.Current.LocalTheme ? SharedLook(Appearance.Current) : light ? choice.Light() : choice.Dark();
         MatchControlText(look.Type);
         KeepOffMonoFace(look.Type, choice.Name);
         host.Look = look;
@@ -114,7 +114,7 @@ internal static class Themes
         {
             var theme = Appearance.Current;
             float alpha = theme.Effects ? theme.CardOpacity : 1f;
-            palette.WindowBg.W = theme.Effects ? theme.WindowOpacity : 1f;
+            palette.WindowBg.W = theme.BackgroundOpacity.HasValue ? 1f : theme.Effects ? theme.WindowOpacity : 1f;
             palette.Surface0 = look.SecondaryBackground.ToVector4();
             palette.Surface2 = look.TertiaryBackground.ToVector4();
             palette.CardBg = palette.Surface0 with { W = alpha };
