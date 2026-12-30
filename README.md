@@ -208,3 +208,7 @@ Use the attached source ZIP for an export with dependency sources. GitHub's auto
 ### Release requirements
 
 Commit implementation, tests, build scripts, dependency pins, attributed resources and the new version together. Run the Windows validation and packaging jobs on a `work/` branch. Publish the same tree from `main` after review. Verify both release ZIPs, compare `SOURCE_COMMIT.txt` to the tag, and only then advance `repo.json` and the central catalog. Preserve every existing tag. Keep local configurations, logs, personal screenshots and credentials out of the repository and both archives.
+
+## 0.1.1.3 · Appearance
+
+The waypoint arrow now follows the same Hub theme override as the train window. Independent theme selection remains available.

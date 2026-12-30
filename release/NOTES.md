@@ -1,3 +1,3 @@
-# SentinelTrain 0.1.1.2
+# Sentinel Train 0.1.1.3
 
-Choose individual settings under Hub → Appearance → Synchronize. Apply 85% text, compact navigation and 80% background without changing the theme or saved layout. The Glasswork palette respects the local theme when only sizes or layout are shared.
+The waypoint arrow now follows the same Hub theme override as the train window. Independent theme selection remains available.

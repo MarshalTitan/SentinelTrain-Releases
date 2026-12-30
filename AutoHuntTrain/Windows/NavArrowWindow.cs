@@ -54,7 +54,7 @@ internal sealed class NavArrowWindow : Window
     public override void PreDraw()
     {
         var config = Plugin.Instance.Configuration;
-        theme = config.Theme == Themes.ObsidianId ? ObsidianStyle.Push(config.Design) : default;
+        theme = Themes.Effective(config.Theme) == Themes.ObsidianId ? ObsidianStyle.Push(config.Design) : default;
     }
 
     public override void PostDraw() => theme.Dispose();
