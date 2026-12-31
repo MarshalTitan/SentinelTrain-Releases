@@ -40,7 +40,7 @@ internal sealed partial class MoveOp
 
         if (config.Movement.HasFlag(MovementOptions.Mount) || config.Movement.HasFlag(MovementOptions.Fly))
         {
-            await Mount();
+            await Mount(stopCondition);
         }
 
         var zone = Svc.ClientState.TerritoryType;
@@ -211,7 +211,7 @@ internal sealed partial class MoveOp
                 ++attempts;
                 last = now;
             }
-            await NextFrame(2);
+            await NextFrame(Navmesh.Provider.Optimization is { Enabled: true, ImmediateTakeoff: true } ? 1 : 2);
         }
         if (!Svc.Condition[ConditionFlag.InFlight])
         {
@@ -220,14 +220,36 @@ internal sealed partial class MoveOp
         }
     }
 
-    internal static bool TryMountOnArrival()
-        => !Zoning && PlayerState.Interactable && !PlayerState.Mounted && !PlayerState.IsBusy
-            && !PlayerState.IsMoving && Player is { IsCasting: false, IsDead: false }
-            && TryGeneralAction(FlyingMountRouletteGeneralActionId);
+    // The arrival and navigation tasks share one request gate. Checking for a
+    // mounted acknowledgement on each frame must not issue a mount each frame.
+    private static long retryMountAt;
+    private static bool MountTransition => Svc.Condition[ConditionFlag.MountOrOrnamentTransition]
+        || Svc.Condition[ConditionFlag.Mounting] || Svc.Condition[ConditionFlag.Mounting71];
 
-    private async Task Mount()
+    internal static unsafe bool TryMountOnArrival()
     {
-        if (PlayerState.Mounted || !CanUseGeneralAction(FlyingMountRouletteGeneralActionId)) return;
+        var prefs = Navmesh.Provider.TravelPreferences;
+        var now = Environment.TickCount64;
+        if (!TrainFlight.MayMount(prefs.UseMount != false, Zoning, Svc.Condition[ConditionFlag.InCombat],
+            MountTransition, PlayerState.Interactable && !PlayerState.Mounted && !PlayerState.IsBusy
+            && !PlayerState.IsMoving && Player is { IsCasting: false, IsDead: false }, now, retryMountAt)) return false;
+        var manager = ActionManager.Instance();
+        if (manager == null) return false;
+        retryMountAt = now + 200;
+        var state = FFXIVClientStructs.FFXIV.Client.Game.UI.PlayerState.Instance();
+        var sent = prefs.UseMountRoulette != true && prefs.MountId is uint id && id > 0
+            && state != null && state->IsMountUnlocked(id) && manager->GetActionStatus(ActionType.Mount, id) == 0
+            ? manager->UseAction(ActionType.Mount, id)
+            : prefs.UseMountRoulette != false && TryGeneralAction(FlyingMountRouletteGeneralActionId);
+        if (sent) retryMountAt = now + 2000;
+        return sent;
+    }
+
+    private async Task Mount(Func<bool>? stopCondition)
+    {
+        var prefs = Navmesh.Provider.TravelPreferences;
+        if (PlayerState.Mounted || prefs.UseMount == false || (prefs.UseMountRoulette == false && !(prefs.MountId > 0))
+            || (!(prefs.MountId > 0) && !CanUseGeneralAction(FlyingMountRouletteGeneralActionId))) return;
         Status = "Mounting";
         Plugin.Signal(SignalKind.MountRequested);
         var deadline = Environment.TickCount64 + 15_000;
@@ -239,8 +261,9 @@ internal sealed partial class MoveOp
                 return;
             }
             CancelToken.ThrowIfCancellationRequested();
-            if (!PlayerState.IsBusy) TryGeneralAction(FlyingMountRouletteGeneralActionId);
-            await NextFrame(6);
+            if (stopCondition?.Invoke() == true || Svc.Condition[ConditionFlag.InCombat]) return;
+            TryMountOnArrival();
+            await NextFrame(Navmesh.Provider.Optimization is { Enabled: true, FastMounting: true } ? 1 : 6);
         }
         Plugin.Signal(SignalKind.Mounted);
     }
@@ -252,7 +275,8 @@ internal sealed partial class MoveOp
             await Navigate(ground, MovementConfig.Everything, null);
         Status = "Dismounting";
         var deadline = Environment.TickCount64 + 12_000;
-        while (PlayerState.Mounted)
+        long retryAt = 0;
+        while (PlayerState.Mounted || MountTransition)
         {
             if (Environment.TickCount64 >= deadline)
             {
@@ -260,8 +284,9 @@ internal sealed partial class MoveOp
                 Error("Dismount failed. Verify the landing spot before retrying.");
             }
             CancelToken.ThrowIfCancellationRequested();
-            TryGeneralAction(DismountGeneralActionId);
-            await NextFrame(3);
+            if (!MountTransition && Environment.TickCount64 >= retryAt)
+                retryAt = Environment.TickCount64 + (TryGeneralAction(DismountGeneralActionId) ? 750 : 200);
+            await NextFrame(Navmesh.Provider.Optimization is { Enabled: true, FastDismount: true } ? 1 : 3);
         }
         Plugin.Signal(SignalKind.Dismounted);
     }

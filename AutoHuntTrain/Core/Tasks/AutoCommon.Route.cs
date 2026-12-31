@@ -53,11 +53,15 @@ public abstract partial class AutoCommon
             return new LegPlan(LegMode.Flight, destination, 0f, true);
         }
 
-        var mountable = mountingAllowed && FreeToMount();
+        var travel = TrainNavigation.Instance.Provider.TravelPreferences;
+        var p = TrainNavigation.Instance.Provider.Optimization;
         var mounted = Svc.Condition[ConditionFlag.Mounted];
-        var flightAvailable = mountable && FlightAccess.IsAvailableIn(territoryId) && TrainNavigation.Instance.Provider.CanFly;
+        var mountable = mountingAllowed && FreeToMount() && (mounted || travel.UseMount != false);
+        var flightAvailable = mountable && travel.UseFlight != false && FlightAccess.IsAvailableIn(territoryId)
+            && TrainNavigation.Instance.Provider.CanFly;
         var straight = Vector3.Distance(player.Position, destination);
-        if (TrainFlight.PreferFlight(flightAvailable, this is RideLeg, groundStalled, straight))
+        if ((!p.Enabled || groundStalled || (p.PreferFlight && p.DirectFlight && (mounted || straight > mountMinMeters)))
+            && TrainFlight.PreferFlight(flightAvailable, this is RideLeg, groundStalled, straight))
         {
             return new LegPlan(LegMode.Flight, destination, 0f, true);
         }

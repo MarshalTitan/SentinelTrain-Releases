@@ -1,4 +1,6 @@
 using AutoHuntTrain.Core.Feed;
+using AutoHuntTrain.Core.Stats;
+using AutoHuntTrain.Core.Tasks;
 using AutoHuntTrain.Core.Marks;
 using AutoHuntTrain.Core.Train;
 using Xunit;
@@ -29,6 +31,39 @@ public sealed class RideTeleportTests
     public void CompareTheWholeTripToTheArrivalRadius(float direct, float via, float climb,
         float radius, bool mounted, bool shortcut)
         => Assert.Equal(shortcut, RideTeleport.ShortcutWins(direct, via, climb, radius, mounted));
+
+    [Fact]
+    public void LoadingBudgetUsesOnlySuccessfulComparableTeleports()
+    {
+        static HuntLeg Sample(int ms) => new() { Territory = 6, EndUtc = Now, Credited = true,
+            LoadMs = ms, TravelMs = ms + 500, Teleports = 1 };
+        var other = Sample(40000);
+        other.Territory = 7;
+        var visit = Sample(30000);
+        visit.VisitMs = 500;
+        var dead = Sample(12000);
+        dead.Deaths = 1;
+        var current = Sample(24000);
+        current.EndUtc = null;
+        var aborted = Sample(35000);
+        aborted.Credited = false;
+        HuntLeg[] prior = [Sample(2000), Sample(5000), Sample(25000), visit, dead, other, current, aborted];
+        Assert.Equal(5d, HuntLeg.LoadingSeconds(prior, 6));
+        Assert.Equal(10d, HuntLeg.LoadingSeconds(prior, 7));
+        Assert.Equal(10d, HuntLeg.LoadingSeconds(null, 6));
+    }
+
+    [Fact]
+    public void EarlyPollingNeverShortensTheRequestGate()
+    {
+        Assert.True(TrainFlight.MayMount(true, false, false, false, true, 100, 100));
+        Assert.False(TrainFlight.MayMount(true, false, false, false, true, 99, 100));
+        Assert.False(TrainFlight.MayMount(false, false, false, false, true, 100, 100));
+        Assert.False(TrainFlight.MayMount(true, true, false, false, true, 100, 100));
+        Assert.False(TrainFlight.MayMount(true, false, true, false, true, 100, 100));
+        Assert.False(TrainFlight.MayMount(true, false, false, true, true, 100, 100));
+        Assert.False(TrainFlight.MayMount(true, false, false, false, false, 100, 100));
+    }
 
     [Fact]
     public void MovingDuringPreparationCanCancelAShortcut()

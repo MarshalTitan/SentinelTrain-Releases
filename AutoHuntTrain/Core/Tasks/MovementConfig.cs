@@ -9,6 +9,10 @@ internal static class TrainFlight
     internal static bool PreferFlight(bool available, bool toFlag, bool stalled, float distance)
         => available && (toFlag || stalled || distance > 80f);
 
+    internal static bool MayMount(bool enabled, bool zoning, bool combat, bool transition,
+        bool ready, long now, long retryAt)
+        => enabled && !zoning && !combat && !transition && ready && now >= retryAt;
+
     internal static bool LandShort(bool enabled, bool canFly, float distance, float landingDistance)
         => enabled && (!canFly || distance > landingDistance);
 

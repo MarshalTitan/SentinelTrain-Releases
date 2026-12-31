@@ -4,7 +4,7 @@ using System.Linq;
 
 namespace AutoHuntTrain.Core.Stats;
 
-// Measurements stay separate from route decisions. Unknown wall-clock gaps, wallet reads,
+// Only completed trips can inform the loading budget. Unknown wall-clock gaps, wallet reads,
 // or results cannot become zero-duration trips, savings or missed marks.
 [Serializable]
 public sealed class HuntLeg
@@ -135,6 +135,17 @@ public sealed class HuntLeg
     {
         var a = values.Order().ToArray();
         return (int)(((long)a[(a.Length - 1) / 2] + a[a.Length / 2]) / 2);
+    }
+
+    // A recent session median resists a single unrelated loading stall. Never infer
+    // zero load time from missing evidence or combine world visits with teleports.
+    internal static double LoadingSeconds(IEnumerable<HuntLeg>? legs, uint territory)
+    {
+        if (legs == null || territory == 0) return 10;
+        var loads = legs.Where(x => x.Territory == territory && x.EndUtc.HasValue && x.Credited && !x.Missed
+            && x.Deaths == 0 && x.VisitMs == 0 && x.Teleports == 1 && x.LoadMs > 0 && x.TravelMs >= x.LoadMs)
+            .OrderByDescending(x => x.StartUtc).Take(7).Select(x => x.LoadMs).ToArray();
+        return loads.Length < 2 ? 10 : Median(loads) / 1000d;
     }
 
     internal static int? Estimate(IEnumerable<HuntLeg> legs,uint territory)

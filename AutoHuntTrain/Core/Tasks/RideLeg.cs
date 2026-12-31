@@ -5,6 +5,10 @@ using AutoHuntTrain.Core.Travel;
 using Dalamud.Game.ClientState.Conditions;
 using ECommons.DalamudServices;
 using System.Numerics;
+using AutoHuntTrain.Core.Stats;
+using FFXIVClientStructs.FFXIV.Client.Game;
+using FFXIVClientStructs.FFXIV.Client.Game.UI;
+using SentinelCore.Navigation;
 using System.Threading.Tasks;
 
 namespace AutoHuntTrain.Core.Tasks;
@@ -149,8 +153,30 @@ internal sealed partial class RideLeg(FlagPost flag, string label, bool alreadyB
         if (Svc.ClientState.TerritoryType != territoryId || Svc.Objects.LocalPlayer is not { } player
             || !ZoneAetherytes.TryFindLanding(territoryId, point, out var landing)) return;
         var mounted = Svc.Condition[ConditionFlag.Mounted];
-        bool Faster(float direct) => RideTeleport.ShortcutWins(direct, landing.GroundMeters,
-            landing.DetourMeters, radius, mounted || Svc.Condition[ConditionFlag.Mounted]);
+        var provider = TrainNavigation.Instance.Provider;
+        var load = HuntLeg.LoadingSeconds(Plugin.Instance?.Controller?.SessionSnapshot?.Legs, territoryId);
+        int? fare = null;
+        bool Faster(float direct)
+        {
+            bool riding = mounted || Svc.Condition[ConditionFlag.Mounted];
+            if (!RideTeleport.ShortcutWins(direct, landing.GroundMeters, landing.DetourMeters, radius, riding))
+                return false;
+            var travel = provider.TravelPreferences;
+            if (travel.UseAetherytes == false || travel.ExcludedAetheryteIds?.Contains(landing.Aetheryte.Id) == true)
+                return false;
+            var p = provider.Optimization;
+            if (!p.Enabled) return true;
+            if (!p.IntelligentTeleport) return false;
+            // A veto only. Preserve the existing distance margin, link checks and
+            // exact crystal identity even when this comparison favours teleport.
+            fare ??= ShortcutFare(territoryId, landing.Aetheryte.Id);
+            if (fare.Value < 0 || AutoHuntSession.Gil() is not long balance) return false;
+            var canFly = travel.UseFlight != false && travel.UseMount != false && provider.CanFly;
+            var here = TravelPolicy.Estimate(direct - radius, riding, canFly, p);
+            var via = TravelPolicy.Estimate(Math.Max(0, landing.GroundMeters - radius) + landing.DetourMeters, false, canFly, p);
+            return TravelPolicy.PreferTeleport(p, here, via, load, fare.Value,
+                travel.MaximumCost < 0 ? int.MaxValue : travel.MaximumCost, balance, travel.MinimumGilReserve);
+        }
         bool MayCast() => !CancelToken.IsCancellationRequested && Svc.ClientState.TerritoryType == territoryId
             && Svc.PlayerState.CurrentWorld.RowId == flag.ObservedWorldId && !NeedsInstanceChange()
             && flag.Review is { Withdrawn: false } && !Svc.Condition[ConditionFlag.InCombat]
@@ -166,6 +192,18 @@ internal sealed partial class RideLeg(FlagPost flag, string label, bool alreadyB
             AutoHuntSession.TeleportAttempt();
             await TeleportToAetheryte(territoryId, landing.Aetheryte, $"{label}-shortcut", MayCast);
         }
+    }
+
+    private static unsafe int ShortcutFare(uint territory, uint crystal)
+    {
+        var telepo = Telepo.Instance();
+        var entries = telepo == null ? null : telepo->UpdateAetheryteList();
+        if (entries != null)
+            foreach (ref var entry in *entries)
+                if (entry.AetheryteId == crystal && entry.TerritoryId == territory && entry.SubIndex == 0
+                    && entry.Plot == 0 && entry.Ward == 0 && !entry.IsSharedHouse && !entry.IsApartment
+                    && entry.GilCost <= int.MaxValue) return (int)entry.GilCost;
+        return -1;
     }
 
     // Called by the normal movement stop condition. Do not interrupt an ongoing

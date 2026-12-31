@@ -648,7 +648,14 @@ internal sealed partial class AutoRide : AutoCommon
                 }
 
                 await UpkeepWhenQuiet();
-                await NextFrame(WaitPollFrames);
+                // Observe a verified incoming link each frame without running expensive
+                // quiet-time upkeep or feed validation more often than before.
+                if (TrainNavigation.Instance.Provider.Optimization is { Enabled: true, ChainDestinations: true })
+                {
+                    for (var f = 0; f < WaitPollFrames && !hasPending && !conductorEnded && !CancelToken.IsCancellationRequested; ++f)
+                        await NextFrame();
+                }
+                else await NextFrame(WaitPollFrames);
                 continue;
             }
 
@@ -1517,7 +1524,7 @@ internal sealed partial class AutoRide : AutoCommon
                 return null;
             }
 
-            await NextFrame(MarkPollFrames);
+            await NextFrame(TrainNavigation.Instance.Provider.Optimization is { Enabled: true, AdaptiveUpdates: true } ? 3 : MarkPollFrames);
         }
 
         return null;

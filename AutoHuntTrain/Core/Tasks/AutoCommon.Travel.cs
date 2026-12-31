@@ -35,7 +35,8 @@ public abstract partial class AutoCommon
     private const float TeleportRecoveryMinHopMeters = 50f;
     private const float TeleportMovedMeters = 3f;
     // Below this, summoning a mount costs more time than the walk.
-    private const float MountMinMeters = 30f;
+    private static float MountMinMeters => TrainNavigation.Instance.Provider.Optimization is { Enabled: true, FastMounting: true } p
+        ? p.MountDistance : 30f;
     private const float SnapLiftMeters = 3f;
     private const float SnapHalfExtentMeters = 5f;
     // A floor further down than this means the destination is in the air, and snapping would drop it to the ground.
@@ -683,11 +684,13 @@ public abstract partial class AutoCommon
         return target;
     }
 
-    // The destination instance is settled. Start the same roulette used by Navigate
+    // The destination instance is settled. Start the same mount used by Navigate
     // while the zone mesh loads, even if the next flag has not been posted yet.
     private protected async Task MountOnArrival(uint territory, uint world, Func<bool>? interrupted = null)
     {
-        if (territory == 0 || world == 0 || !TerritoryAllowsMount(territory)) return;
+        var nav = TrainNavigation.Instance.Provider;
+        if (territory == 0 || world == 0 || !TerritoryAllowsMount(territory) || nav.TravelPreferences.UseMount == false
+            || nav.Optimization is { Enabled: true, ResumeAfterTeleport: false }) return;
         var until = Environment.TickCount64 + 1500;
         var sent = false;
         while (!CancelToken.IsCancellationRequested && Environment.TickCount64 < until
@@ -707,7 +710,7 @@ public abstract partial class AutoCommon
                     Diag("Ride: mounting on arrival at the aetheryte.");
                 }
             }
-            await NextFrame(3);
+            await NextFrame(nav.Optimization is { Enabled: true, FastMounting: true } ? 1 : 3);
         }
     }
 

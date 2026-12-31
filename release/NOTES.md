@@ -1,3 +1,5 @@
-# Sentinel Train 0.1.1.3
+# Sentinel Train 0.1.1.4
 
-The waypoint arrow now follows the same Hub theme override as the train window. Independent theme selection remains available.
+Recheck approved conductor links without delaying on unrelated upkeep. Compare same-zone flight with eligible teleport routes using measured loading time, current fares and reserves. Observe mounting, takeoff and landing changes sooner. Existing link checks and hunt recovery rules remain in effect.
+
+Live gameplay verification is pending.

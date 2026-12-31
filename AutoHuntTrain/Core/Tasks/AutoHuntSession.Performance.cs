@@ -41,7 +41,7 @@ public sealed partial class AutoHuntSession
         Watched=0;
     }
 
-    private static unsafe long? Gil()
+    internal static unsafe long? Gil()
     {
         if (!Svc.ClientState.IsLoggedIn || Svc.Objects.LocalPlayer==null) return null;
         var inv=InventoryManager.Instance();
