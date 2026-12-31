@@ -67,16 +67,18 @@ public abstract partial class AutoCommon
         }
 
         var route = await ProbeGroundRoute(player.Position, destination);
-        var plan = PlanFromRoute(route, destination, straight, reachMeters, mountMinMeters, mountable, mounted, flightAvailable);
+        var plan = PlanFromRoute(route, destination, straight, reachMeters, mountMinMeters, mountable, mounted,
+            flightAvailable, p.Enabled, p.PreferFlight);
         Diag($"{scope}: {DescribeLegPlan(plan, route, straight, flightAvailable)}");
         return plan;
     }
 
-    private static LegPlan PlanFromRoute(in GroundRoute route, Vector3 destination, float straight, float reachMeters, float mountMinMeters, bool mountable, bool mounted, bool flightAvailable)
+    private static LegPlan PlanFromRoute(in GroundRoute route, Vector3 destination, float straight, float reachMeters, float mountMinMeters, bool mountable, bool mounted, bool flightAvailable, bool optimize, bool preferFlight)
     {
         if (route.Kind == GroundRouteKind.Unknown)
         {
-            return new LegPlan(LegModeFor(mountable && (mounted || straight > mountMinMeters), flightAvailable), destination, 0f, true);
+            return new LegPlan(LegModeFor(mountable && (mounted || straight > mountMinMeters),
+                TrainFlight.AfterGroundProbe(flightAvailable, optimize, preferFlight, null)), destination, 0f, true);
         }
 
         var withinReach = route.Kind == GroundRouteKind.Complete || route.ShortfallMeters <= reachMeters;
@@ -88,7 +90,7 @@ public abstract partial class AutoCommon
         }
 
         var ride = mountable && (mounted || route.LengthMeters > mountMinMeters);
-        var mode = LegModeFor(ride, TrainFlight.PreferFlight(flightAvailable, false, false, route.LengthMeters));
+        var mode = LegModeFor(ride, TrainFlight.AfterGroundProbe(flightAvailable, optimize, preferFlight, route.LengthMeters));
         return route.Kind == GroundRouteKind.Complete || mode == LegMode.Flight
             ? new LegPlan(mode, destination, 0f, true)
             : new LegPlan(mode, route.End, route.ShortfallMeters, true);

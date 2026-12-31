@@ -9,6 +9,15 @@ internal static class TrainFlight
     internal static bool PreferFlight(bool available, bool toFlag, bool stalled, float distance)
         => available && (toFlag || stalled || distance > 80f);
 
+    // Direct flight before probing and flight after a ground probe are separate
+    // decisions. A successful probe must not undo the user's ground preference.
+    internal static bool AfterGroundProbe(bool available, bool optimize, bool preferFlight, float? length)
+        => available && (!optimize || preferFlight)
+            && (length == null || PreferFlight(available, false, false, length.Value));
+
+    internal static bool ResumeMount(bool temporarilyBlocked, bool permitted, bool ready, float distance, float minimum)
+        => temporarilyBlocked && permitted && ready && float.IsFinite(distance) && distance > minimum;
+
     internal static bool MayMount(bool enabled, bool zoning, bool combat, bool transition,
         bool ready, long now, long retryAt)
         => enabled && !zoning && !combat && !transition && ready && now >= retryAt;
@@ -18,8 +27,8 @@ internal static class TrainFlight
 
     // Support both single and double jump clients. Never jump a third time or
     // continue issuing inputs while airborne, in combat or outside the departure zone.
-    internal static bool RequestJump(int attempts, long elapsedSinceLast, bool canFly, bool jumping)
-        => canFly && (attempts == 0 || (attempts == 1 && elapsedSinceLast >= 200 && jumping));
+    internal static bool RequestJump(int attempts, long elapsedSinceLast, bool canFly, bool jumping, bool changingMount = false)
+        => !changingMount && canFly && (attempts == 0 || (attempts == 1 && elapsedSinceLast >= 200 && jumping));
 }
 
 [Flags]

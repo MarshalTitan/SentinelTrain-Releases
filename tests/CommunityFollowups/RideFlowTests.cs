@@ -280,8 +280,32 @@ public sealed class RideFlowTests
     }
 
     [Fact]
+    public void LongGroundRoutesRespectTheSameFlightPreferenceAsTheInitialProbe()
+    {
+        Assert.False(TrainFlight.AfterGroundProbe(true, true, false, 500f));
+        Assert.False(TrainFlight.AfterGroundProbe(true, true, false, null));
+        Assert.True(TrainFlight.AfterGroundProbe(true, true, true, 500f));
+        Assert.False(TrainFlight.AfterGroundProbe(true, true, true, 80f));
+        Assert.False(TrainFlight.AfterGroundProbe(false, true, true, 500f));
+        Assert.True(TrainFlight.AfterGroundProbe(true, false, false, 500f));
+        Assert.True(TrainFlight.PreferFlight(true, false, true, 20f));
+    }
+
+    [Fact]
+    public void OnlyTemporaryMountRestrictionsCanInterruptAPlannedWalk()
+    {
+        Assert.False(TrainFlight.ResumeMount(false, true, true, 30, 35));
+        Assert.False(TrainFlight.ResumeMount(false, true, true, 100, 35));
+        Assert.False(TrainFlight.ResumeMount(true, false, true, 100, 35));
+        Assert.False(TrainFlight.ResumeMount(true, true, true, 35, 35));
+        Assert.False(TrainFlight.ResumeMount(true, true, false, 100, 35));
+        Assert.True(TrainFlight.ResumeMount(true, true, true, 100, 35));
+    }
+
+    [Fact]
     public void TakeoffSupportsDoubleJumpWithBoundedInputs()
     {
+        Assert.False(TrainFlight.RequestJump(0, 0, true, false, changingMount: true));
         Assert.True(TrainFlight.RequestJump(0, 0, true, false));
         Assert.False(TrainFlight.RequestJump(1, 50, true, true));
         Assert.False(TrainFlight.RequestJump(1, 250, true, false));

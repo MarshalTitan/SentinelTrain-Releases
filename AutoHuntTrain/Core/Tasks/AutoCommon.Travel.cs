@@ -201,6 +201,9 @@ public abstract partial class AutoCommon
             }
 
             var scope = $"travel-leg#{leg}";
+            // Only a temporary restriction (such as combat) justifies stopping
+            // a walk to replan. A deliberate short walk must not loop at the flag.
+            var mountBlocked = mountingAllowed && !FreeToMount();
             var plan = await PlanLeg(territoryId, target, arriveWithin, MountMinMeters, mountingAllowed, groundStalled || stalls > 0, scope);
             if (CancelToken.IsCancellationRequested)
             {
@@ -223,7 +226,7 @@ public abstract partial class AutoCommon
                 return ZoneTravelResult.Failed;
             }
 
-            var outcome = await RunTravelLeg(plan, target, arriveWithin, mountingAllowed, (int)remainingMs, scope, zoneName);
+            var outcome = await RunTravelLeg(plan, target, arriveWithin, mountBlocked, (int)remainingMs, scope, zoneName);
             if (outcome is LegOutcome.Remount or LegOutcome.IdentifyMark
                 || CancelToken.IsCancellationRequested || Arrived(target, destination, arriveWithin))
             {
@@ -280,10 +283,9 @@ public abstract partial class AutoCommon
         }
     }
 
-    private async Task<LegOutcome> RunTravelLeg(LegPlan plan, Vector3 target, float arriveWithin, bool mountingAllowed, int watchdogMs, string scope, string zoneName)
+    private async Task<LegOutcome> RunTravelLeg(LegPlan plan, Vector3 target, float arriveWithin, bool mountBlocked, int watchdogMs, string scope, string zoneName)
     {
         var ride = plan.Rides;
-        var canRemount = mountingAllowed && !ride;
         var label = ride ? $"Riding to the spot in {zoneName}" : $"Walking to the spot in {zoneName}";
         var remount = false;
         var identify = false;
@@ -301,8 +303,9 @@ public abstract partial class AutoCommon
                 return true;
             }
 
-            if (!canRemount || !FreeToMount() || Svc.Condition[ConditionFlag.Mounted] || (DistanceTo(target) <= MountMinMeters
-                && (this is not RideLeg || !FlightAccess.IsAvailableIn(Svc.ClientState.TerritoryType))))
+            if (ride || !TrainFlight.ResumeMount(mountBlocked,
+                TrainNavigation.Instance.Provider.TravelPreferences.UseMount != false,
+                FreeToMount() && !Svc.Condition[ConditionFlag.Mounted], DistanceTo(target), MountMinMeters))
             {
                 return false;
             }

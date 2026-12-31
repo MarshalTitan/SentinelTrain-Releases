@@ -45,18 +45,18 @@ internal sealed partial class MoveOp
 
         var zone = Svc.ClientState.TerritoryType;
         var meshDeadline = Environment.TickCount64 + 180_000;
+        var takeOff = config.Movement.HasFlag(MovementOptions.TakeOffFirst);
         while (!Navmesh.IsReady() || Navmesh.Provider.Busy)
         {
             if (Zoning || Svc.ClientState.TerritoryType != zone || stopCondition?.Invoke() == true || !CanDepart()) return;
             Status = "MappingTheRealm · " + Navmesh.Provider.Status;
             ErrorIf(Environment.TickCount64 >= meshDeadline, Status);
-            await NextFrame(6);
+            await NextFrame(takeOff && Navmesh.Provider.Optimization is { Enabled: true, ImmediateTakeoff: true } ? 1 : 6);
         }
         CancelToken.ThrowIfCancellationRequested();
 
         if (!CanDepart() || stopCondition?.Invoke() == true) return;
 
-        var takeOff = config.Movement.HasFlag(MovementOptions.TakeOffFirst);
         if (takeOff && !Svc.Condition[ConditionFlag.InFlight])
         {
             await TakeOff(stopCondition);
@@ -206,7 +206,7 @@ internal sealed partial class MoveOp
                 || Svc.Condition[ConditionFlag.Swimming] || Svc.Condition[ConditionFlag.Diving]) return;
             var now = Environment.TickCount64;
             var jumping = Svc.Condition[ConditionFlag.Jumping] || Svc.Condition[ConditionFlag.Jumping61];
-            if (TrainFlight.RequestJump(attempts, now - last, Control.CanFly, jumping) && TryGeneralAction(JumpGeneralActionId))
+            if (TrainFlight.RequestJump(attempts, now - last, Control.CanFly, jumping, MountTransition) && TryGeneralAction(JumpGeneralActionId))
             {
                 ++attempts;
                 last = now;
