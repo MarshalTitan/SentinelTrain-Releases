@@ -280,7 +280,8 @@ internal sealed partial class RideLeg(FlagPost flag, string label, bool alreadyB
     {
         var scope = $"{label}-walk";
         var budgetMs = WalkBaseMs + (int)(DistanceToFlag(destination) / WalkMinSpeedMetersPerSecond * TimeUnits.MillisecondsPerSecond);
-        var walk = new MoveOp(move => move.MoveInZone(destination, MovementConfig.Default.WithTolerance(ArriveWithinMeters), null));
+        var walk = new MoveOp(move => move.MoveInZone(destination, MovementConfig.Default.WithTolerance(ArriveWithinMeters)
+            .RecoverGround(allowFlight: false), null));
         await RunCancellable(walk, budgetMs, scope, StuckDetector.MoveStallAbort(scope));
         if (walk.Fault is { } fault)
         {

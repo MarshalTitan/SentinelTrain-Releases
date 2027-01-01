@@ -226,7 +226,8 @@ public abstract partial class AutoCommon
                 return ZoneTravelResult.Failed;
             }
 
-            var outcome = await RunTravelLeg(plan, target, arriveWithin, mountBlocked, (int)remainingMs, scope, zoneName);
+            var outcome = await RunTravelLeg(plan, target, arriveWithin, mountBlocked,
+                mountingAllowed && FlightAccess.IsAvailableIn(territoryId), (int)remainingMs, scope, zoneName);
             if (outcome is LegOutcome.Remount or LegOutcome.IdentifyMark
                 || CancelToken.IsCancellationRequested || Arrived(target, destination, arriveWithin))
             {
@@ -283,7 +284,7 @@ public abstract partial class AutoCommon
         }
     }
 
-    private async Task<LegOutcome> RunTravelLeg(LegPlan plan, Vector3 target, float arriveWithin, bool mountBlocked, int watchdogMs, string scope, string zoneName)
+    private async Task<LegOutcome> RunTravelLeg(LegPlan plan, Vector3 target, float arriveWithin, bool mountBlocked, bool allowRecoveryFlight, int watchdogMs, string scope, string zoneName)
     {
         var ride = plan.Rides;
         var label = ride ? $"Riding to the spot in {zoneName}" : $"Walking to the spot in {zoneName}";
@@ -297,6 +298,13 @@ public abstract partial class AutoCommon
             {
                 identify = true;
                 return true;
+            }
+            // A temporary waypoint or passing overhead is not an arrival.
+            // Keep the existing identification stop and the outer travel budget.
+            if (TrainNavigation.Instance.Provider.RecoveringObstacle)
+            {
+                Status = $"Routing around an obstacle in {zoneName}";
+                return false;
             }
             if (WithinReach(target, arriveWithin))
             {
@@ -336,7 +344,7 @@ public abstract partial class AutoCommon
 
         Diag($"{scope}: going {plan.Mode}, {DistanceTo(target):F0}m to go");
         var startedAt = Environment.TickCount64;
-        var movement = MovementFor(plan.Mode, plan.ToleranceFor(arriveWithin));
+        var movement = MovementFor(plan.Mode, plan.ToleranceFor(arriveWithin)).RecoverGround(allowRecoveryFlight);
         if (this is RideLeg && plan.Mode == LegMode.Flight)
             movement = movement.WithOptions(movement.Movement | MovementOptions.TakeOffFirst);
         var operation = new MoveOp(move => move.MoveInZone(plan.Target, movement, StopCondition));

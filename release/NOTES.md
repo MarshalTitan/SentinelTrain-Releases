@@ -1,7 +1,5 @@
-# Sentinel Train 0.1.1.5
+# Sentinel Train 0.1.1.6
 
-Honor the flight preference after a valid ground route is found. Avoid remount loops on short ground legs or when mounting is off. Recheck takeoff readiness during the mount transition.
-
-Recheck approved conductor links without delaying on unrelated upkeep. Compare same-zone flight with eligible teleport routes using measured loading time, current fares and reserves. Observe mounting, takeoff and landing changes sooner. Existing link checks and hunt recovery rules remain in effect.
+Blocked ground trips can now take a detour and, when permitted, try a flight over the obstacle. Train keeps its original destination, cancellation controls and travel deadline. Short access walks and mark approaches can detour without forcing a mount. Landing, spread and combat routes retain their own safeguards.
 
 Live gameplay verification is pending.

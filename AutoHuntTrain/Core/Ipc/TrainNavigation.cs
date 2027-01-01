@@ -46,8 +46,11 @@ internal sealed class TrainNavigation : IDisposable
     public bool TryMoveAlong(List<Vector3> points) => Provider.Follow(points, false);
     public void Stop() => Provider.Stop();
     public float Tolerance() => Provider.Tolerance;
-    public bool PathfindAndMoveCloseTo(Vector3 destination, bool fly, float arriveWithin)
-        => Provider.MoveClose(destination, fly, arriveWithin);
+    public bool PathfindAndMoveCloseTo(Vector3 destination, bool fly, float arriveWithin,
+        bool detour = false, bool allowFlight = false)
+        => !fly && detour
+            ? Provider.MoveCloseRecoverable(destination, false, arriveWithin, allowFlight)
+            : Provider.MoveClose(destination, fly, arriveWithin);
     public void MoveAlong(List<Vector3> waypoints, bool fly) => Provider.Follow(waypoints, fly);
     public void Dispose() => Provider.Dispose();
 }

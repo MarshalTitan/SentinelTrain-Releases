@@ -34,7 +34,7 @@ internal sealed class MoveStallTracker
         var navmesh = TrainNavigation.Instance;
         var navigating = navmesh.IsRunning();
         var navigationBusy = navigating || navmesh.IsPathfinding();
-        var frozenLegitimately = StuckDetector.IsPositionFrozenLegit();
+        var frozenLegitimately = navmesh.Provider.RecoveringObstacle || StuckDetector.IsPositionFrozenLegit();
 
         if (frozenLegitimately || navigationBusy)
         {
@@ -79,7 +79,7 @@ internal sealed class MoveStallTracker
             return StallKind.None;
         }
 
-        return now - navWedgeSinceMs >= StuckDetector.NavWedgeTimeoutMs ? StallKind.NavWedge : StallKind.None;
+        return now - navWedgeSinceMs >= Math.Max(4_000, StuckDetector.NavWedgeTimeoutMs) ? StallKind.NavWedge : StallKind.None;
     }
 
     private bool DisplacedFromAnchor(Vector3 position)

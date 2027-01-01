@@ -59,6 +59,12 @@ public abstract partial class AutoCommon
         var mountable = mountingAllowed && FreeToMount() && (mounted || travel.UseMount != false);
         var flightAvailable = mountable && travel.UseFlight != false && FlightAccess.IsAvailableIn(territoryId)
             && TrainNavigation.Instance.Provider.CanFly;
+        // The outer retry planner must not bypass Hub's obstacle flight policy
+        // when a ground leg, including a mark approach, ended short.
+        if (groundStalled)
+            flightAvailable &= p.FlyOverObstacles && (!p.Enabled || p.PreferFlight)
+                && travel.UseMount != false && travel.LandAndDismount != false
+                && SentinelCore.Navigation.TravelPolicy.CanReplay(p, travel, replayable: true, stalled: true, retries: 0);
         var straight = Vector3.Distance(player.Position, destination);
         if ((!p.Enabled || groundStalled || (p.PreferFlight && p.DirectFlight && (mounted || straight > mountMinMeters)))
             && TrainFlight.PreferFlight(flightAvailable, this is RideLeg, groundStalled, straight))

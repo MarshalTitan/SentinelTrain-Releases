@@ -1,7 +1,7 @@
 namespace AutoHuntTrain.Core.Tasks;
 
 [Flags]
-internal enum MovementOptions { None = 0, Mount = 1, Fly = 2, TakeOffFirst = 4 }
+internal enum MovementOptions { None = 0, Mount = 1, Fly = 2, TakeOffFirst = 4, Detour = 8, ObstacleFlight = 16 }
 
 internal static class TrainFlight
 {
@@ -38,6 +38,14 @@ internal readonly record struct MovementConfig(MovementOptions Movement, float? 
 {
     public static MovementConfig Default => new(MovementOptions.None, null);
     public static MovementConfig Everything => new(MovementOptions.Fly | MovementOptions.Mount, null);
+    // Explicitly opt ordinary travel into replanning. Landing, combat, spread
+    // and unstick operations must keep their exact movement policy.
+    public MovementConfig RecoverGround(bool allowFlight)
+        => Movement.HasFlag(MovementOptions.Fly) ? this : this with
+        {
+            Movement = (Movement & ~MovementOptions.ObstacleFlight) | MovementOptions.Detour
+                | (allowFlight ? MovementOptions.ObstacleFlight : MovementOptions.None)
+        };
     public MovementConfig WithOptions(MovementOptions movement) => this with { Movement = movement };
     public MovementConfig WithTolerance(float tolerance) => this with { Tolerance = tolerance };
 }

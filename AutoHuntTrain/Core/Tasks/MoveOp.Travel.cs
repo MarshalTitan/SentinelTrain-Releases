@@ -68,11 +68,14 @@ internal sealed partial class MoveOp
         {
             var fly = Svc.Condition[ConditionFlag.InFlight] || (!takeOff && config.Movement.HasFlag(MovementOptions.Fly) && Control.CanFly && Navmesh.Provider.CanFly);
             Plugin.Signal(SignalKind.NavigationRequested);
-            ErrorIf(!Navmesh.PathfindAndMoveCloseTo(destination, fly, config.Tolerance ?? DefaultArriveMeters), $"Could not start pathfinding to {destination}");
+            ErrorIf(!Navmesh.PathfindAndMoveCloseTo(destination, fly, config.Tolerance ?? DefaultArriveMeters,
+                config.Movement.HasFlag(MovementOptions.Detour), config.Movement.HasFlag(MovementOptions.ObstacleFlight)),
+                $"Could not start pathfinding to {destination}");
             Status = $"Moving to {destination}";
             await NextFrame();
             await WaitWhile(
-                () => !WithinRange(destination, tolerance) && stopCondition?.Invoke() != true && Navmesh.IsBusy(),
+                () => (Navmesh.Provider.RecoveringObstacle || !WithinRange(destination, tolerance))
+                    && stopCondition?.Invoke() != true && Navmesh.IsBusy(),
                 "Navigate");
             if (stopCondition?.Invoke() == true)
             {
@@ -131,7 +134,7 @@ internal sealed partial class MoveOp
                 && obj.ObjectKind == Dalamud.Game.ClientState.Objects.Enums.ObjectKind.Aetheryte);
             var position = near?.Position ?? source.Position;
             var surface = near is null ? Navmesh.NearestPointReachable(position) ?? position : position;
-            await Navigate(surface, MovementConfig.Default.WithTolerance(3f + (near?.HitboxRadius ?? 0f)),
+            await Navigate(surface, MovementConfig.Default.WithTolerance(3f + (near?.HitboxRadius ?? 0f)).RecoverGround(allowFlight: false),
                 () => ipc.ActiveAetheryte() == source.Id);
         }
         if (PlayerState.Mounted) await Dismount();
@@ -154,7 +157,8 @@ internal sealed partial class MoveOp
     {
         if (!WithinRange(gameObject.Position, gameObject.HitboxRadius + InteractionDistance))
         {
-            await Navigate(gameObject.Position, MovementConfig.Default.WithTolerance(gameObject.HitboxRadius + InteractionDistance), () => WithinRange(gameObject.Position, gameObject.HitboxRadius + InteractionDistance));
+            await Navigate(gameObject.Position, MovementConfig.Default.WithTolerance(gameObject.HitboxRadius + InteractionDistance)
+                .RecoverGround(allowFlight: false), () => WithinRange(gameObject.Position, gameObject.HitboxRadius + InteractionDistance));
         }
 
         Status = $"Interacting with {gameObject.Name}";

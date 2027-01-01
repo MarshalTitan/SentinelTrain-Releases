@@ -5,6 +5,10 @@ Sentinel Train is an independent Dalamud API 15 hunt-train plugin maintained by 
 Based on Auto Hunt Train by XeldarAlz  
 https://gitlab.com/grindless/ffxiv-autohunttrain
 
+## Obstacle recovery in 0.1.1.6
+
+On ordinary ground trips, Train can ask MappingTheRealm for a detour, then try flying over the obstacle when the territory, travel preferences and mount state allow it. The original destination and time budget remain in force. Walks to aethernet access, NPCs, marks and the last stretch after landing can detour on foot. Train retains its own mark approach, landing, combat and waiting-position safeguards.
+
 ## Navigation in 0.1.1.1
 
 Open `/strain deps` to check MappingTheRealm readiness. For installed copies, use **Open Settings** and follow any prompts to enable or update the plugin. If it is missing, copy the Puni.sh repository `https://love.puni.sh/ment.json`. Add it to Dalamud, install and enable [MappingTheRealm (MTR) 2.0+](https://github.com/PunishXIV/MappingTheRealm). Train uses native IPC for local navigation and the same saved flight preference, mark validation, catch-up and dismount logic. Let a new territory finish loading before retrying. Lifestream still handles the checked aetheryte, aethernet, instance, World and data center transfers. Keep BossMod for combat.

@@ -230,7 +230,8 @@ public abstract partial class AutoCommon
             }
 
             var stopAt = plan.Rides ? MarkLandingMeters : approach;
-            var legMovement = MovementFor(plan.Mode, MarkLegTolerance(plan.Target, live, stopAt));
+            var legMovement = MovementFor(plan.Mode, MarkLegTolerance(plan.Target, live, stopAt))
+                .RecoverGround(allowFlight: false); // Keep mark flight and stand-off decisions in PlanLeg.
             Diag($"{legScope}: going {plan.Mode} toward {hunt.Name}, {live.DistanceToHitbox:F0}m out");
             var startedAt = Environment.TickCount64;
             var operation = new MoveOp(move => move.MoveInZone(plan.Target, legMovement, StopWhenMarkWithin(hunt, markId, stopAt, destination, hunt.ApproachLabel)));
